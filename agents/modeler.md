@@ -199,7 +199,9 @@ ModelDocs/assumption.md        # 假设清单：H1-Hn 编号、类型、合理�
 执行任务前加载：
 - `skill("mm-model-library")` — 获取常用数学模型库、选择指南和公式参考
 - `skill("mm-iteration-engine")` — 状态契约与 P1 门禁协议
-- 模型框架/求解流程需流程图时：优先用 TikZ（随论文编译）；如本机装了 drawio-skill 可另出 `.drawio`（运行时按需，本插件不自带）
+- 模型框架/求解流程需示意图时：**drawio 优先**（产 `.drawio` 可编辑源，经 `Code/visualization/publish_diagrams.py` 发布到 `Code/output/figures/`）；
+  也可用 TikZ（随论文编译，本身就是代码）。🔴 **不要用 matplotlib 重画框架图**——会与 drawio 那份并存造成"论文图 ≠ 代码产出"。
+  细则见 `mm-visualization` 的「图的两类来源」。
 
 ## 状态契约（迭代引擎）
 

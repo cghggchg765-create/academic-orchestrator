@@ -81,6 +81,8 @@ skill("figure-table-benchmark") # 图表/表格文献对标口径（完备性/�
 | 18 | 🔴 关键事件标记存在且位置正确 | 正文声称的重启点/阈值/切换点（如 k=41、k=81）在图中有对应标记且落位正确（本轴上可见） | 声称的事件图上不可见/位置错 = FAIL 项 |
 | 19 | 图例-曲线-正文一致 | 图例项数 = 曲线/系列实际数；图例名与正文术语一致；无正文未提及的悬空图例 | 图例与曲线/正文不符 = FAIL 项 |
 | 20 | 曲线形态与点/行数符合算法输出 | 收敛曲线应随迭代按算法定义演化（平直/贴 0/无变化须核对数据是否只含局部或读错）；点密度与输出行数对应（150 行 ↔ 150 点） | 形态异常或行数不符 = FAIL 项 |
+| 21 | 🔴 **论文图 == 代码产出（同一张图不得有两份渲染）** | 查是否同时存在 `.drawio` 源与 matplotlib 重画脚本（`vis_framework.py` 等用 `FancyBboxPatch`/`annotate(arrowprops)` 且写 `output/figures/`）；跑 `python scripts/fig_caption_lint.py --root .`，报 `diagram_redrawn_in_matplotlib` 即命中。再核对论文 `\includegraphics` 指向的文件是否就是 `Code/output/figures/` 里那份 | 两份并存 / 论文取的与代码产物不同 = FAIL 项（评审最敏感的"论文 vs 代码"错位） |
+| 22 | 🔴 **示意图留了可编辑源** | 对照 `figure-list.md` 的 `figure_source`：`external_diagram` 必须有 `source_file`（`.drawio`/`.vsdx`）且文件真实存在；`code_generated` 才允许 `-` | 示意图无源 = FAIL 项（无法复现与修改，比没图更糟） |
 
 ### Phase 3: verdict 判定
 
@@ -112,7 +114,7 @@ python state/state_utils.py node-review N6 --agent mm-viz-reviewer --result <PAS
 ## Checkpoint（返回前必查）
 
 - [ ] mm-visualization + mm-iteration-engine 已加载并声明
-- [ ] 20 项核对表逐项有 PASS/FAIL 证据（含数据同源抽查、坐标轴范围、事件标记、图例/曲线/正文一致与脚本工程化检查）
+- [ ] 22 项核对表逐项有 PASS/FAIL 证据（含数据同源抽查、坐标轴范围、事件标记、图例/曲线/正文一致、脚本工程化、论文图==代码产出、示意图留源）
 - [ ] verdict 与 FAIL 项数一致
 - [ ] result.json + node-review（V1 门禁）已落盘
 - [ ] 未修改任何图片/绘图代码
@@ -124,7 +126,7 @@ python state/state_utils.py node-review N6 --agent mm-viz-reviewer --result <PAS
 | 1 | 先读齐两个 Skill 再审阅，记录中声明 | 未读齐 = 核对无效 |
 | 2 | 禁止修改图片与绘图代码 | 破坏执行方产物 |
 | 3 | 每条问题必须指向具体文件 | 模糊反馈无效 |
-| 4 | 20 项核对不可跳项 | 门禁失真 |
+| 4 | 22 项核对不可跳项 | 门禁失真 |
 | 5 | 结论必须落盘（result.json + 节点首页 + V1） | 状态链断裂 |
 | 6 | 图表数字必须与输出表格/结果文件核对同源 | 数据不一致 = 支撑材料与论文不符（可取消评奖资格） |
 | 7 | 🔴 图必须与算法输出和正文参数三方一致（坐标轴范围、事件标记、图例/曲线、点行数）；片段图必须显式标注"前 N 代/局部" | 图与算法/数据/正文脱钩 = 支撑材料与论文不符（可取消评奖资格） |

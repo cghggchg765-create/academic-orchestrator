@@ -216,6 +216,7 @@ EXISTING_EXTS = {
 SCAFFOLD_FILES = {
     "README-项目总说明.md",
     "Code/main.py", "Code/config.py", "Code/requirements.txt", "Code/README-Code.md",
+    "Code/visualization/publish_diagrams.py",
     "Code/utils/__init__.py",
     "Code/visualization/__init__.py", "Code/visualization/utils/__init__.py",
     # 分题目录与 utils/ 下都不再预建空壳 .py（见 state_scaffold 的注释）：

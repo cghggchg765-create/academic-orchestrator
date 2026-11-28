@@ -74,12 +74,12 @@
       "timing": "N6 完成后",
       "kind": "review",
       "blocking": "block_advance",
-      "criterion": "20 项图表规范核对：图号连续、中文无乱码、≥300dpi、每图有标注、数据同源、坐标轴范围与正文一致等",
+      "criterion": "22 项图表规范核对：图号连续、中文无乱码、≥300dpi、每图有标注、数据同源、坐标轴范围与正文一致、论文图==代码产出（禁止同图两份渲染）、示意图留可编辑源等",
       "producer": "mm-viz-reviewer",
       "artifact": "state/agents/mm-viz-reviewer/result.json",
       "thresholds": {
         "dpi_min": 300,
-        "checklist_items": 20
+        "checklist_items": 22
       },
       "enforced_by": "human-review"
     },

@@ -186,6 +186,93 @@ plt.rcParams.update({
 | 层次结构 | **思维导图** | 问题分解、方案层次 | 问题分析结构 |
 | 网络关系 | **网络图** | 节点连接关系 | 交通网络 |
 
+### 🔴 图的两类来源（先分类，再决定用哪个工具画）
+
+不是所有图都该用 matplotlib。按"这张图encode的是什么"分成两类，**产物都落 `Code/output/figures/`，但渲染器不同**：
+
+| 来源类型 | 是什么 | 渲染器 | 必须留的源 | figure-list 的 `figure_source` |
+|---|---|---|---|---|
+| **数据图** `code_generated` | 图里 encode 的是**数值**：趋势、分布、相关性、对比、空间数据 | matplotlib / seaborn / plotly | 绘图脚本本身（就是源） | `code_generated`，`source_file` 填 `-` |
+| **示意图** `external_diagram` | 图里 encode 的是**结构关系**：框架、流程、技术路线、架构、泳道 | **drawio**（优先）或 Visio/Inkscape | `.drawio` / `.vsdx` 可编辑源 | `external_diagram`，`source_file` 填源文件路径 |
+
+**为什么示意图不硬用 matplotlib**：框框图/连线图是图形编辑器的强项——拖拽布局、对齐吸附、连线自动避让、文本自适应框宽。
+matplotlib 画这些需要手工算坐标、手动画 `FancyBboxPatch`/`annotate(arrowprops=...)`，结果是"更差的图 + 不可再编辑 + 改一个字要改代码"。
+
+#### 🔴 示意图的唯一正确做法：drawio 编辑 + 发布器导出
+
+**禁止用 matplotlib 重画框架图**。曾经的真实事故：`main.py` 调 `vis_framework.py` 用 matplotlib 重画一份更差的框架图，
+而论文用的是 drawio 导出的那张 → **论文图 ≠ 代码产出**，这是评审最敏感的错位。
+
+正确链路（三段，缺一不可）：
+
+```
+① 编辑   ResultFigures/framework/fig1_framework.drawio     ← drawio 图形界面编辑（唯一权威源）
+              ↓  drawio --export（CLI）或界面导出
+② 导出   ResultFigures/framework/fig1_framework.png/.pdf   ← 中间产物，与源一起入库
+              ↓  发布器脚本（Python，就是这张图的"代码"）
+③ 发布   Code/output/figures/fig1_framework.png            ← 唯一输出口，论文从这里取
+```
+
+第 ③ 步的发布器脚本必须做三件事：**校验源存在 → 导出/复制 → 记录来源哈希**。骨架：
+
+```python
+"""publish_diagrams.py — 把 drawio 导出的示意图发布到唯一输出口。
+
+示意图的"代码"就是这个发布器 + 那份 .drawio 源：
+  · .drawio 是可编辑权威源（改图改这个）
+  · 本脚本负责把它导出的成品送进 Code/output/figures/，并留可追溯记录
+禁止用 matplotlib 重画结构图——两份渲染必然不一致。
+"""
+import hashlib
+import shutil
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC_DIR = ROOT / "ResultFigures" / "framework"      # drawio 源与导出成品
+OUT_DIR = ROOT / "Code" / "output" / "figures"      # 唯一输出口
+
+# 登记：输出文件名 → 源文件名（stem 相同即视为同一张图）
+DIAGRAMS = {
+    "fig1_framework.png": "fig1_framework",
+    "fig2_pipeline.png": "fig2_pipeline",
+}
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+def publish() -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    for out_name, stem in DIAGRAMS.items():
+        editable = SRC_DIR / f"{stem}.drawio"
+        exported = SRC_DIR / out_name
+        if not editable.is_file():
+            raise FileNotFoundError(
+                f"示意图源缺失: {editable}（示意图必须留 drawio 源，否则无法修改与复现）")
+        if not exported.is_file():
+            raise FileNotFoundError(
+                f"导出成品缺失: {exported}\n"
+                f"  先导出：drawio --export --format png --scale 3 "
+                f"--output \"{exported}\" \"{editable}\"\n"
+                f"  或打开 drawio → File → Export as → PNG（≥300dpi）")
+        target = OUT_DIR / out_name
+        shutil.copyfile(exported, target)
+        print(f"[publish] {out_name}  <-  {editable.name}  sha256={sha256(target)[:12]}")
+
+
+if __name__ == "__main__":
+    publish()
+```
+
+**登记要求**：发布出去的每张示意图，在 `ResultFigures/figure-list.md` 里 `figure_source` 填 `external_diagram`、
+`source_file` 填 `.drawio` 路径。`fig_caption_lint.py` 会校验：声明为示意图却没登记源、或源文件不存在、或同时存在 matplotlib 重画脚本，都判 FAIL。
+
+**drawio 不可用时**：改用 Visio（`.vsdx`）或 TikZ（随论文编译，本身就是代码）；如实记录用了哪个、为什么不满足。
+不得退回 matplotlib 重画——那正是要消除的不一致来源。
+
 ### 选型决策树
 
 ```

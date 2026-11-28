@@ -747,3 +747,10 @@ args = ["-q"]
 id = "input-hardening-ledger-injection"
 path = "tests/test_input_hardening.py"
 args = ["-q"]
+
+# 图来源二分法：示意图必须留 .drawio 源；禁止 matplotlib 重画框架图
+# （两份渲染并存 = "论文图 ≠ 代码产出"，评审最敏感的错位）。
+[[pytest]]
+id = "figure-provenance-diagram-vs-data"
+path = "tests/test_figure_provenance.py"
+args = ["-q"]

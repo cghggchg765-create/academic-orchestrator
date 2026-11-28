@@ -140,6 +140,110 @@ if __name__ == "__main__":
     main()
 '''
 
+# 示意图发布器模板。
+#
+# 为什么需要它（不是"多此一举的包装"）：插件规程要求「论文里的每张图都能追到一个代码产物」，
+# 而框架图/流程图是 drawio 画的，不是 Python 算出来的。曾经的错误做法是让 main.py 调
+# vis_framework.py 用 matplotlib 重画一份——结果是两份图并存且不一致，评审一眼就能看出
+# "论文图和代码产出对不上"。发布器把"drawio 导出的成品"送进唯一输出口，既保住可编辑源，
+# 又让产物有代码出处，不再需要重画。
+PUBLISH_DIAGRAMS_PY = '''"""publish_diagrams.py — 示意图发布器（drawio 成品 → 唯一输出口）。
+
+示意图（框架图/流程图/技术路线图/架构图）由 drawio 绘制，`.drawio` 是可编辑权威源。
+本脚本负责把已导出的成品发布到 `Code/output/figures/`，使论文用图仍能追到一个代码产物。
+
+三段链路（缺一不可）：
+  ① 编辑  ResultFigures/framework/<stem>.drawio         ← drawio 图形界面（唯一权威源）
+  ② 导出  ResultFigures/framework/<stem>.png|.pdf       ← drawio 导出（≥300dpi）
+  ③ 发布  Code/output/figures/<stem>.png                ← 本脚本（论文从这里取）
+
+🔴 禁止用 matplotlib 重画结构图：两份渲染必然不一致，正是"论文图 ≠ 代码产出"的来源。
+   登记要求：ResultFigures/figure-list.md 的 figure_source=external_diagram、source_file=<.drawio 路径>。
+
+用法:
+    python Code/visualization/publish_diagrams.py            # 发布全部
+    python Code/visualization/publish_diagrams.py --check    # 只检查（不写文件）
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC_DIR = ROOT / "ResultFigures" / "framework"
+OUT_DIR = ROOT / "Code" / "output" / "figures"
+
+# 登记表：输出文件名 → 源文件名（不含后缀）。
+# 新增示意图时在这里加一行，并确保 .drawio 与导出成品都在 SRC_DIR 下。
+DIAGRAMS = {
+    # "fig1_framework.png": "fig1_framework",
+}
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+def check_one(out_name: str, stem: str) -> list[str]:
+    """返回该示意图的问题清单（空 = 可发布）。"""
+    problems = []
+    editable = SRC_DIR / f"{stem}.drawio"
+    exported = SRC_DIR / out_name
+    if not editable.is_file():
+        problems.append(f"缺少可编辑源: {editable}（示意图必须留 .drawio，否则无法修改与复现）")
+    if not exported.is_file():
+        problems.append(
+            f"缺少导出成品: {exported}\\n"
+            f"    导出命令: drawio --export --format png --scale 3 "
+            f"--output \\"{exported}\\" \\"{editable}\\"\\n"
+            f"    或打开 drawio → File → Export as → PNG（≥300 dpi）")
+    return problems
+
+
+def publish(check_only: bool = False) -> int:
+    if not DIAGRAMS:
+        print("[publish] DIAGRAMS 为空：本项目还没有示意图。"
+              "画好框架图后在此登记 (输出文件名 → 源文件名)，再重跑本脚本。")
+        return 0
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    failed = 0
+    for out_name, stem in DIAGRAMS.items():
+        problems = check_one(out_name, stem)
+        if problems:
+            failed += 1
+            for p in problems:
+                print(f"[FAIL] {out_name}: {p}", file=sys.stderr)
+            continue
+        target = OUT_DIR / out_name
+        if check_only:
+            print(f"[check] {out_name} 可发布（源 {stem}.drawio 存在）")
+            continue
+        shutil.copyfile(SRC_DIR / out_name, target)
+        print(f"[publish] {out_name}  <-  {stem}.drawio  "
+              f"sha256={sha256_of(target)[:12]}")
+    if failed:
+        print(f"\\n发布未完成：{failed} 张示意图有问题（见上）。"
+              f"示意图的源就是它的代码，缺失时必须补齐而不是用 matplotlib 重画。",
+              file=sys.stderr)
+    return 1 if failed else 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="示意图发布器（drawio 成品 → Code/output/figures）")
+    ap.add_argument("--check", action="store_true", help="只检查源与成品是否齐全，不写文件")
+    args = ap.parse_args()
+    return publish(check_only=args.check)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
+
 UTIL_TPL = '''"""{name}.py — 占位模块
 
 职责: {desc}
@@ -282,10 +386,18 @@ FIGURE_LIST = """# 图片编号与用途（ResultFigures/figure-list.md）
 
 > 由 visualization agent 维护：图片编号、用途、对应论文章节。论文级图片从 Code/output/figures 精选入库，去冗余。
 > `data_class` 取 `contest_provided` / `external_public` / `model_simulation` / `survey_field`；内部代码路径只作 scope evidence，不写入论文题注。
+>
+> 🔴 **图有两类来源，`figure_source` 必须如实填**：
+> - `code_generated` —— **数据图**：由 Python/R 绘图代码从数值数据生成（趋势/分布/热力图等）。它不需要 `source_file`。
+> - `external_diagram` —— **示意图**：框架图 / 流程图 / 技术路线图 / 架构图，由 drawio 等图形工具编辑。
+>   必须填 `source_file`（`.drawio` / `.vsdx` 等可编辑源），且产物由**发布器脚本**导出到 `Code/output/figures/`。
+>
+> 为什么：示意图用 matplotlib 重画会明显更差且不可再编辑；更严重的是会与 drawio 那份不一致，
+> 造成"论文图 ≠ 代码产出"——评审最敏感的问题。示意图请只保留 drawio 一份，经发布器导出，不得重画。
 
-| 编号 | 文件名 | 分类目录 | 用途 | 对应论文章节 | data_class | source_ref | citation_ref | accessed_at | sample_size | seed | reproducibility_ref |
-|------|--------|---------|------|-------------|------------|------------|--------------|-------------|-------------|------|---------------------|
-| - | - | - | - | - | - | - | - | - | - | - | - |
+| 编号 | 文件名 | 分类目录 | 用途 | 对应论文章节 | data_class | figure_source | source_file | citation_ref | accessed_at | sample_size | seed | reproducibility_ref |
+|------|--------|---------|------|-------------|------------|---------------|-------------|--------------|-------------|-------------|------|---------------------|
+| - | - | - | - | - | - | - | - | - | - | - | - | - |
 """
 
 # 图注登记表：论文 \\caption 的唯一取用源。
@@ -457,6 +569,7 @@ STANDARD_FILES = {
     "Data/DataLog.md",
     "Code/config.py",
     "Code/main.py",
+    "Code/visualization/publish_diagrams.py",
     "Code/requirements.txt",
     "Code/README-Code.md",
     "ResultFigures/figure-list.md",
@@ -604,6 +717,9 @@ def standard_files_content(name="", year="", problem="", language="zh"):
         "Code/requirements.txt": REQUIREMENTS,
         "Code/README-Code.md": "# README-Code（代码运行说明、依赖版本）\n\n🔴 运行前必须创建并激活虚拟环境:\n  Windows: python -m venv .venv && .venv\\\\Scripts\\\\activate\n  Linux/macOS: python3 -m venv .venv && source .venv/bin/activate\n安装依赖: pip install -r requirements.txt\n运行: `python main.py --problem 1`（输出只落 output/）\n",
         "Code/utils/__init__.py": "",
+        # 示意图发布器：drawio 成品 → Code/output/figures/。
+        # 它是框架图这类"非 Python 渲染"的图在流水线里的代码出处（论文图仍可追溯）。
+        "Code/visualization/publish_diagrams.py": PUBLISH_DIAGRAMS_PY,
         # utils/ 下不预建空壳模块（data_io/preprocess/metrics/logger/model_utils）：
         # "禁止空壳"必须一贯到底——只给分题去掉空壳、共享工具仍留 5 个空模板，
         # 等于换个地方继续制造噪音。实际需要哪个模块由 coder 在用到时创建，

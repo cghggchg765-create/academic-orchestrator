@@ -109,6 +109,12 @@ Code/                            # 代码根（标准项目结构，由 state_ut
 **命名的唯一要求**：文件名表达"这个文件负责什么"，不表达"这是第几版"或"这是第几问"（题号已由所在目录表达）。所以是 `problem_1/algorithm.py` 而不是 `p1_solver.py`——目录已说明是第 1 问，文件名只需说明职责。
 
 > **铁律**：① 代码只写 `Code/output/`（唯一输出口）；② 论文级图片由 visualization agent 精选到 `ResultFigures/`；③ `Data/raw/` 原始数据只读不修改；④ **文件名禁止纯数字**（如 `000.png`、`main_v000.pdf`），一律语义命名（`fig1_results.png`、`algorithm.py`）；⑤ 运行前必须建 venv（见下）；⑥ 单文件 ≤300 行、单函数 ≤50 行、禁止空壳与版本副本。
+>
+> 🔴 **① 的示意图条款（不是豁免，是补齐产物路径）**：**示意图**（框架图/流程图/技术路线图/架构图）的渲染器是 drawio 而不是 matplotlib，
+> 但**产物仍必须落 `Code/output/figures/`**——由 `Code/visualization/publish_diagrams.py` 发布器导出。
+> 示意图的"代码"= `.drawio` 可编辑源 + 发布器脚本，两者都要在仓库里。
+> **禁止在 Python 里用 matplotlib 重画框架图**（`FancyBboxPatch` + `annotate(arrowprops=...)` 那套）：会与 drawio 那份并存、产生
+> "论文图 ≠ 代码产出"的不一致，正是评审最敏感的问题。细则见 `mm-visualization` 的「图的两类来源」。
 
 ---
 

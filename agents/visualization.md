@@ -99,8 +99,21 @@ skill 取用：会话无 Skill 工具时，用 `python scripts/skill_context.py 
 | matplotlib | 静态图表，精细控制 | PDF/PNG |
 | seaborn | 统计图表美观 | PDF/PNG |
 | plotly | 交互式图表（仅用于HTML附件） | HTML |
-| graphviz/diagram | 算法流程图 | PDF/PNG |
-| drawio（可选） | 架构图/流程图/示意图（需本机已装 drawio-skill，由 mm-skill-router 运行时发现；未装则改用 TikZ 或 matplotlib 示意图） | PDF/SVG/PNG |
+| graphviz/diagram | 算法流程图（自动布局，适合有向图/依赖关系） | PDF/PNG |
+| drawio | **示意图首选**：框架图/流程图/技术路线图/架构图。产 `.drawio` 可编辑源，经发布器导出 | PDF/SVG/PNG |
+
+#### 🔴 图的两类来源（先分类再选工具）
+
+- **数据图 `code_generated`**：图里 encode 的是数值（趋势/分布/相关/对比）→ matplotlib/seaborn，脚本即源，`source_file` 填 `-`。
+- **示意图 `external_diagram`**：图里 encode 的是结构关系（框架/流程/技术路线/架构）→ **drawio 编辑**，
+  `.drawio` 是权威源；再用 `Code/visualization/publish_diagrams.py` 发布到 `Code/output/figures/`。
+
+🔴 **禁止用 matplotlib 重画框架图**（`FancyBboxPatch` + `annotate(arrowprops=...)` 那套）：
+会与 drawio 那份并存并产生不一致 → "论文图 ≠ 代码产出"，评审最敏感的问题。
+`figure-list.md` 的 `figure_source` / `source_file` 两列必须如实填；`fig_caption_lint.py` 会校验。
+
+drawio 不可用时改用 TikZ（随论文编译，本身就是代码）或 Visio（`.vsdx`），并如实记录原因；
+**不得退回 matplotlib 重画**。细则见 `mm-visualization` 的「图的两类来源」。
 
 #### 通用硬性规范（分辨率/格式/字体/编号——两模式共用，仅此处书写一次）
 | 规范项 | 要求 |
