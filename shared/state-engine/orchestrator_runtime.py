@@ -232,7 +232,7 @@ SCAFFOLD_FILES = {
     "ReportPaper/LaTeX/frontmatter/commitment.tex", "ReportPaper/LaTeX/frontmatter/team_number.tex",
     "ReportPaper/LaTeX/ref.bib", "ReportPaper/LaTeX/sections/abstract.tex",
     "ReportPaper/LaTeX/README-LaTeX.md", "ReportPaper/LaTeX/.latexmkrc",
-    "ResultFigures/figure-list.md",
+    "ResultFigures/figure-list.md", "ResultFigures/figure-caption.md",
     "SubmissionPackage/README-提交说明.txt", "SubmissionPackage/参赛提交清单.md",
     "DefenseMaterial/defense-script.md",
 }

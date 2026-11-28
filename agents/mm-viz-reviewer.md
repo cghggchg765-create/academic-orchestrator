@@ -62,7 +62,9 @@ skill("figure-table-benchmark") # 图表/表格文献对标口径（完备性/�
 | 1 | 图号连续（图1、图2...与正文引用一致） | 对照 `ResultFigures/figure-list.md` 与论文 `\ref{fig:*}` | 断号/重复 = FAIL 项 |
 | 2 | 中文无乱码 | 检查绘图代码是否设置 SimHei/Microsoft YaHei + `axes.unicode_minus=False` | 未设置 = FAIL 项 |
 | 3 | 分辨率 ≥ 300dpi | 检查绘图代码 `dpi=` 参数或实际文件（PIL/元数据） | 低清 = FAIL 项 |
-| 4 | 每图有标题+坐标轴标签（含单位）+图例 | 逐图核对 figure-list.md 与图片内容 | 缺标注 = FAIL 项 |
+| 4 | 坐标轴标签（含单位）+图例齐全 | 逐图核对 figure-list.md 与图片内容 | 缺标注 = FAIL 项 |
+| 4b | 🔴 **图注不得画进图内** | 查绘图代码的 `set_title`/`suptitle`/`.text(`/`annotate(` 是否含「图 N: ...」字面量；SVG 成品查 `<text>` 节点 | 图内有图注 = FAIL 项（挤压绘图区致图形变形、与论文 `\caption` 重复、换版式无法调整）。图注应写论文正文并登记 `ResultFigures/figure-caption.md`；校验 `python scripts/fig_caption_lint.py --root .` |
+| 4c | 入库图均已登记图注 | `ResultFigures/` 每张图在 `figure-caption.md` 有对应条目 | 未登记 = FAIL 项（论文 caption 无处取用） |
 | 5 | 数据来源/样本量/统计量标注且"少而精" | 检查 figure-list.md 与图注（n=、均值±标准差、显著性标注）；同源数据全文只说明一次，无"完整代码见附件/按式复核/不在本文重复"类重复内务话术 | 缺来源或机械重复啰嗦 = FAIL 项 |
 | 6 | 命名语义化（`figN_描述`，禁 chart1.png） | `ls` 检查文件名 | 无语义名 = FAIL 项 |
 | 7 | 条形图坐标轴从 0 开始 | 检查绘图代码 `set_ylim` | 非 0 起点 = FAIL 项 |

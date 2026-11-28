@@ -144,3 +144,83 @@ def require_clean_products(root: str, node: str = "", context: str = "收工"):
         f"    ② 确属照搬 → 重写该产物，用自己的思路与表达\n"
         f"  详见：python scripts/external_isolation.py scan --root ."
     )
+
+# ---------------------------------------------------------------- 图注合规（N6/N7）
+
+CAPTION_SCRIPT = "fig_caption_lint.py"
+CAPTION_NODES = {"N6", "N7", "N8"}
+FIG_SUFFIXES = (".png", ".jpg", ".jpeg", ".svg", ".pdf", ".eps", ".tif", ".tiff")
+
+
+def _caption_script_path(root: str) -> str:
+    """定位 fig_caption_lint.py 真实实现（仓库 scripts/ 或项目 state/tools/）。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for c in (os.path.join(here, "..", "..", "scripts", CAPTION_SCRIPT),
+              os.path.join(root, "state", "tools", CAPTION_SCRIPT)):
+        if os.path.isfile(c):
+            try:
+                with open(c, encoding="utf-8", errors="replace") as fh:
+                    if "def scan_scripts" in fh.read():
+                        return c
+            except OSError:
+                continue
+    return ""
+
+
+def _project_has_figures(root: str) -> bool:
+    figs = os.path.join(root, "ResultFigures")
+    if not os.path.isdir(figs):
+        return False
+    for dirpath, _dirnames, filenames in os.walk(figs):
+        for f in filenames:
+            if f.lower().endswith(FIG_SUFFIXES):
+                return True
+    return False
+
+
+def require_caption_compliance(root: str, node: str = "", context: str = "收工"):
+    """图注门禁：图注不得画进图片；入库图必须登记在 figure-caption.md。
+
+    只在图表/论文相关节点（N6/N7/N8）生效——其他节点没有图可查，不加无关负担。
+    """
+    if not node or node not in CAPTION_NODES:
+        return
+    script = _caption_script_path(root)
+    if not script:
+        if _project_has_figures(root):
+            sys.exit(
+                "[state_utils] 拒绝" + context + "：项目已入库图片，但图注校验器缺失。\n"
+                "  修复：python state/state_utils.py init --sync-runtime"
+            )
+        return
+    try:
+        import importlib.util
+        from pathlib import Path as _P
+        spec = importlib.util.spec_from_file_location("_fig_caption_lint", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        base = _P(root)
+        findings = (mod.scan_scripts(base) + mod.scan_svg(base)
+                    + mod.scan_registry(base))
+    except Exception as exc:  # noqa: BLE001 - 校验器异常宁可拦截
+        sys.exit(
+            "[state_utils] 拒绝" + context + "：图注校验执行失败（" + str(exc) + "）。\n"
+            "  宁拦勿漏：无法证明图注合规就不得交付。"
+        )
+    if not findings:
+        return
+    lines = "\n  - ".join(
+        (f.get("path") or "-")
+        + (":" + str(f["line"]) if f.get("line") else "")
+        + "  " + str(f.get("detail", ""))
+        for f in findings[:8]
+    )
+    sys.exit(
+        "[state_utils] 拒绝" + context + "（图注门禁）：节点 " + node
+        + " 检出 " + str(len(findings)) + " 项。\n  - " + lines + "\n"
+        "\n  图注属于论文正文，不能画进图里：\n"
+        "    ① 从绘图脚本移除 set_title/suptitle/text 中的「图 N: ...」\n"
+        "    ② 图注写入论文 \\caption{}，或登记到 ResultFigures/figure-caption.md\n"
+        "    ③ 图内只保留轴标签（含单位）、图例、刻度、子图序号、简短统计标注\n"
+        "  校验：python scripts/fig_caption_lint.py --root ."
+    )

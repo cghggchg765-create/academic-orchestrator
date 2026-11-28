@@ -318,26 +318,31 @@ def check_env(registry: dict, rows: list[dict], deep: bool) -> None:
 
     # drawio 导出 CLI：必须区分"真 draw.io 桌面版"与"npm 同名无关包"。
     # npm 上的 `drawio` 是 "Plot serial chart data" 的图表库，与 draw.io 桌面版
-    # 的 `drawio -x -f png` 导出语法毫无关系——只判 `which drawio` 会给假 PASS，
-    # 技能按 SKILL.md 调用 `drawio -x` 时必然失败。
+    # 的 `drawio -x -f png` 导出语法毫无关系——只判 `which drawio` 会给假 PASS。
+    # 便携版通常不在 PATH，故先探测已知安装位置。
+    KNOWN_DRAWIO = [
+        Path(os.path.expanduser("~/AppData/Local/Programs/drawio-desktop/draw.io.exe")),
+        Path(r"C:\Program Files\draw.io\draw.io.exe"),
+        Path(r"C:\Program Files (x86)\draw.io\draw.io.exe"),
+    ]
     drawio = shutil.which("drawio") or shutil.which("drawio.cmd")
-    if drawio:
+    native = next((p for p in KNOWN_DRAWIO if p.is_file()), None)
+    if native:
+        add(rows, "PASS", "drawio-cli", f"{native}（桌面版，支持 -x 导出）")
+    elif drawio:
         probe = subprocess.run([drawio, "--version"], capture_output=True,
-                               text=True, timeout=20) if drawio else None
-        out = ((probe.stdout or "") + (probe.stderr or "")) if probe else ""
-        # 真桌面版会报版本号并且支持 -x；npm 那个是 node 图表库，输出 "0.x.x" 且无 -x
+                               text=True, timeout=20)
+        out = (probe.stdout or "") + (probe.stderr or "")
         help_probe = subprocess.run([drawio, "--help"], capture_output=True,
                                     text=True, timeout=20)
         help_text = (help_probe.stdout or "") + (help_probe.stderr or "")
-        looks_native = ("-x" in help_text or "export" in help_text.lower())
-        if not looks_native:
+        if "-x" in help_text or "export" in help_text.lower():
+            add(rows, "PASS", "drawio-cli", f"{drawio}（桌面版，支持 -x 导出）")
+        else:
             add(rows, "WARN", "drawio-cli",
                 f"{drawio} 是 npm 同名包（{out.strip()[:40] or '无版本输出'}），"
                 f"不是 draw.io 桌面版——`drawio -x -f png` 导出会失败。"
-                f"装桌面版: https://github.com/jgraph/drawio-desktop/releases "
-                f"（或 `winget install JGraph.Draw`）；不装则只能用 IR 生成 .drawio 源文件")
-        else:
-            add(rows, "PASS", "drawio-cli", f"{drawio}（桌面版，支持 -x 导出）")
+                f"装桌面版: https://github.com/jgraph/drawio-desktop/releases")
     else:
         add(rows, "WARN", "drawio-cli",
             "未找到 draw.io 桌面版 CLI；.drawio 源文件可正常生成，PNG/SVG/PDF 导出不可用。"

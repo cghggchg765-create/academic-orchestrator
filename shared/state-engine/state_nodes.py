@@ -207,8 +207,10 @@ def cmd_node_finish(args):
     )
     # 防照搬门禁：引入了外部资料时，收工前必须通过污染检测
     # （未登记的雷同 / 外部文件混进产物区 → 拒绝）。检测不可用时 fail-closed。
-    from state_isolation import require_clean_products
+    from state_isolation import require_clean_products, require_caption_compliance
     require_clean_products(root, node=node, context="收工")
+    # 图注门禁（N6/N7/N8）：图注不得画进图片，入库图必须登记 figure-caption.md
+    require_caption_compliance(root, node=node, context="收工")
     if getattr(args, "allow_empty_artifacts", False):
         try:
             from state_events import record_exemption

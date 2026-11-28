@@ -288,6 +288,21 @@ FIGURE_LIST = """# 图片编号与用途（ResultFigures/figure-list.md）
 | - | - | - | - | - | - | - | - | - | - | - | - |
 """
 
+# 图注登记表：论文 \\caption 的唯一取用源。
+# 图注（`图 N: ...`）属于论文正文，绝不画进图片——画进去会挤压绘图区使图形变形、
+# 与 \\caption 重复成"图 1 图 1:"、换版式时无法调整、中文字体易乱码。
+# 登记在此处后，绘图脚本只管轴标签/图例/刻度；校验器 scripts/fig_caption_lint.py。
+FIGURE_CAPTION = """# 图注登记（ResultFigures/figure-caption.md）
+
+> 论文 `\\caption{}` 只取本表「图注（正文用）」列；**图注不得画进图片**。
+> 图内只保留轴标签（含单位）、图例、刻度、子图序号 (a)(b)、简短统计标注（n= / 星号）。
+> 数据来源与"注："单独成列，对应论文图下方的 `注：` 行。
+
+| 编号 | 文件名 | 图注（正文用） | 数据来源 | 补充说明（注：行） |
+|------|--------|---------------|----------|-------------------|
+| - | - | - | - | - |
+"""
+
 DATA_PROVENANCE_TEMPLATE = """## 数据来源与可复现性登记
 
 | 数据对象/文件 | data_class | source_ref | citation_ref | accessed_at | sample_size | seed | reproducibility_ref |
@@ -445,6 +460,7 @@ STANDARD_FILES = {
     "Code/requirements.txt",
     "Code/README-Code.md",
     "ResultFigures/figure-list.md",
+    "ResultFigures/figure-caption.md",
     "ReportPaper/LaTeX/main.tex",
     "ReportPaper/LaTeX/preamble.tex",
     "ReportPaper/LaTeX/config.tex",
@@ -595,6 +611,7 @@ def standard_files_content(name="", year="", problem="", language="zh"):
         "Code/visualization/__init__.py": "",
         "Code/visualization/utils/__init__.py": "",
         "ResultFigures/figure-list.md": FIGURE_LIST,
+        "ResultFigures/figure-caption.md": FIGURE_CAPTION,
         "ReportPaper/LaTeX/main.tex": LATEX_MAIN,
         "ReportPaper/LaTeX/frontmatter/commitment.tex": "% 承诺书占位页（正式提交前由队伍按当年模板填写）\n\\thispagestyle{empty}\\begin{center}承诺书\\end{center}\n",
         "ReportPaper/LaTeX/frontmatter/team_number.tex": "% 编号专用页占位（正式提交前由队伍按当年模板填写）\n\\thispagestyle{empty}\\begin{center}编号专用页\\end{center}\n",
@@ -810,7 +827,7 @@ def scaffold(root, competition, force=False, sync_runtime=False, runtime_source=
     scripts_src = os.path.join(repo_root, "scripts")
     tools_tgt = os.path.join(root, STATE_DIR, "tools")
     for fname in ("validate_data_lineage.py", "raw_lock.py", "external_isolation.py",
-                  "code_structure_audit.py"):
+                  "code_structure_audit.py", "fig_caption_lint.py"):
         f_src = os.path.join(scripts_src, fname)
         if not os.path.isfile(f_src):
             continue
@@ -825,7 +842,7 @@ def scaffold(root, competition, force=False, sync_runtime=False, runtime_source=
     project_scripts = os.path.join(root, "scripts")
     os.makedirs(project_scripts, exist_ok=True)
     for fname in ("validate_data_lineage.py", "raw_lock.py", "external_isolation.py",
-                  "code_structure_audit.py"):
+                  "code_structure_audit.py", "fig_caption_lint.py"):
         if not os.path.isfile(os.path.join(tools_tgt, fname)):
             continue
         shim = os.path.join(project_scripts, fname)
