@@ -110,7 +110,7 @@
       "entry": "$SKILLS_ROOT/anti-defensive-writing/SKILL.md",
       "repo": "local/anti-defensive-writing-Skill (non-git)",
       "stars": 0,
-      "maturity": "installed-local",
+      "maturity": "lost-20261128",
       "role": "narrative",
       "roots": [
         "zcode"
@@ -150,7 +150,8 @@
       "depends": [],
       "fallback": [
         "V0 不可用 → V1 只做表面去味；明确“未做防御性叙事重构”"
-      ]
+      ],
+      "optional": true
     },
     {
       "slot": "V0e",
@@ -160,7 +161,7 @@
       "entry": "$SKILLS_ROOT/anti-defensive-writing-en/SKILL.md",
       "repo": "local/anti-defensive-writing-Skill (non-git)",
       "stars": 0,
-      "maturity": "installed-local",
+      "maturity": "lost-20261128",
       "role": "narrative",
       "roots": [
         "zcode"
@@ -200,7 +201,8 @@
       "depends": [],
       "fallback": [
         "V0e 不可用 → V1 做英文表面去味；明确“未做英文叙事重构”"
-      ]
+      ],
+      "optional": true
     },
     {
       "slot": "V1",
@@ -267,7 +269,7 @@
       "entry": "$SKILLS_ROOT/humanizer-zh/SKILL.md",
       "repo": "local/Humanizer-zh (non-git)",
       "stars": 0,
-      "maturity": "installed-local",
+      "maturity": "lost-20261128",
       "role": "edit",
       "roots": [
         "zcode"
@@ -308,7 +310,8 @@
       "depends": [],
       "fallback": [
         "V2 不可用 → V1 做中文去味；明确“非最小编辑路线”"
-      ]
+      ],
+      "optional": true
     }
   ],
   "fallbacks": [

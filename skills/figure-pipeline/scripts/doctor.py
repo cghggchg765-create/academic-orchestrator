@@ -28,7 +28,8 @@ REGISTRY = SKILL_DIR / "registry.json"
 # 可移植路径解析：不再硬编码本机绝对路径，改为在多根下运行时解析。
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 try:
-    from _roots import resolve_entry, skill_roots as _skill_roots  # noqa: E402
+    from _roots import (in_host_roots,  # noqa: E402
+                        resolve_entry, skill_roots as _skill_roots)
 except ImportError:  # 单独拷贝脚本时降级
     def resolve_entry(raw):
         p = Path(os.path.expanduser(os.path.expandvars(str(raw or ""))))
@@ -36,6 +37,15 @@ except ImportError:  # 单独拷贝脚本时降级
 
     def _skill_roots():
         return [Path.home() / ".zcode" / "skills", Path.home() / ".agents" / "skills"]
+
+    def in_host_roots(path):
+        """降级版宿主可达性判定（拷贝脚本单独运行时）。"""
+        p = Path(os.path.expanduser(str(path))).resolve()
+        for root in _skill_roots():
+            r = Path(root).resolve()
+            if p == r or r in p.parents:
+                return True
+        return False
 
 ZCODE_ROOT = Path.home() / ".zcode" / "skills"
 
@@ -196,7 +206,19 @@ def check_skill(item: dict, rows: list[dict]) -> None:
     if actual != name:
         add(rows, "FAIL", name, f"entry name={actual!r} 与注册名不一致")
     else:
-        add(rows, "PASS", name, f"入口与 name 一致；{git_head(repo_root(path))}")
+        # 宿主可达性（skill-sources 事故的回归防护）：入口"存在"不等于
+        # "宿主加载得到"——落在宿主发现根之外的目录只报 WARN（strict 下即失败），
+        # 规程按此技能派发前会看到"宿主加载不到"的明确信号。
+        if in_host_roots(entry):
+            add(rows, "PASS", name, f"入口与 name 一致；{git_head(repo_root(path))}")
+        else:
+            add(rows, "WARN", name,
+                f"入口存在且 name 一致，但不在宿主发现根内（宿主加载不到）：{entry}；"
+                f"迁至 ~/.zcode/skills/<name> 后方可按规程引用")
+
+    # requires_files 相对**技能目录**（SKILL.md 所在目录），不是仓库根——
+    # 有些仓库把技能放在 <repo>/skills/<name>/，用 path 会全部误报缺失。
+    skill_dir = entry.parent if entry is not None else path
 
     # requires_files 相对**技能目录**（SKILL.md 所在目录），不是仓库根——
     # 有些仓库把技能放在 <repo>/skills/<name>/，用 path 会全部误报缺失。

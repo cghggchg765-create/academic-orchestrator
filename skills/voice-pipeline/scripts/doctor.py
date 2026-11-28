@@ -25,7 +25,8 @@ REGISTRY = SKILL_DIR / "registry.json"
 # 不再内置任何特定平台的绝对路径——技能装在一处（用户级/插件内/同仓并列）即可工作。
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 try:
-    from _roots import resolve_entry, skill_roots as _skill_roots  # noqa: E402
+    from _roots import (in_host_roots,  # noqa: E402
+                        resolve_entry, skill_roots as _skill_roots)
 except ImportError:  # 单独拷贝脚本时降级
     def resolve_entry(raw):
         p = Path(os.path.expanduser(os.path.expandvars(str(raw or ""))))
@@ -33,6 +34,15 @@ except ImportError:  # 单独拷贝脚本时降级
 
     def _skill_roots():
         return [Path.home() / ".zcode" / "skills", Path.home() / ".agents" / "skills"]
+
+    def in_host_roots(path):
+        """降级版宿主可达性判定（拷贝脚本单独运行时）。"""
+        p = Path(os.path.expanduser(str(path))).resolve()
+        for root in _skill_roots():
+            r = Path(root).resolve()
+            if p == r or r in p.parents:
+                return True
+        return False
 
 
 def _optional_mirror_roots() -> list[Path]:
@@ -174,6 +184,11 @@ def check_skill(item: dict, rows: list[dict]) -> None:
     actual = read_frontmatter_name(entry)
     if actual != name:
         add(rows, "FAIL", name, f"entry name={actual!r} 与注册名不一致")
+    elif not in_host_roots(entry):
+        # 宿主可达性（skill-sources 事故回归防护）：存在 ≠ 宿主加载得到
+        add(rows, "WARN", name,
+            f"入口存在且 name 一致，但不在宿主发现根内（宿主加载不到）：{entry}\n"
+            f"  → 迁至 ~/.zcode/skills/<name> 后方可按规程引用")
     else:
         add(rows, "PASS", name, "入口与 name 一致")
 

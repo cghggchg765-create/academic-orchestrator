@@ -143,3 +143,37 @@ if __name__ == "__main__":
     print("skill roots:")
     for r in skill_roots():
         print("  -", r)
+
+def host_skill_roots() -> list[Path]:
+    """宿主真正会发现技能的根（与宿主发现顺序对齐）。
+
+    doctor 的 PASS 必须建立在这个集合上：目录"存在于某个解析根"不等于
+    "宿主加载得到"——skill-sources 事故的根因就是二者混用（解析到
+    非宿主根 → 假 PASS → 规程按 S3 派发时实际加载不到）。
+    """
+    home = Path.home()
+    out = [home / ".zcode" / "skills", home / ".agents" / "skills"]
+    for var in ("ZCODE_PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT"):
+        pr = os.environ.get(var)
+        if pr:
+            out.append(Path(pr) / "skills")
+    cwd = Path.cwd()
+    out.extend([cwd / ".zcode" / "skills", cwd / ".agents" / "skills"])
+    return out
+
+
+def in_host_roots(path: Path) -> bool:
+    """入口是否落在宿主会发现技能的根之下（宿主可达性判定）。"""
+    try:
+        p = Path(path).resolve()
+    except OSError:
+        return False
+    for root in host_skill_roots():
+        try:
+            rp = Path(root).resolve()
+        except OSError:
+            continue
+        if p == rp or rp in p.parents:
+            return True
+    return False
+

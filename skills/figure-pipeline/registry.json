@@ -276,7 +276,7 @@
       ],
       "requires_files": [
         "cli/image2ppt/cli.py",
-        "config.yaml",
+        "config.example.yaml",
         "schemas",
         "scripts/run_image2ppt_qa.py"
       ],
