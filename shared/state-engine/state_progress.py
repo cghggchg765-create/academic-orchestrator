@@ -247,7 +247,17 @@ def cmd_checkpoint(args):
     node = args.node
     if not os.path.exists(os.path.join(root, STATE_DIR, "decision_log.json")):
         sys.exit(f"[state_utils] 项目未初始化：{root}；请先运行 init")
+    phase = (args.phase or "").strip()
+    if not phase:
+        # 空阶段会让"续跑时读最后一条恢复现场"失去定位信息（只剩一个 #N，不知停在哪一步），
+        # 也不满足 checkpoint 的存在理由（分阶段归档）。要求给一个能指认阶段的标识。
+        sys.exit("[state_utils] checkpoint 的 --phase 不得为空"
+                 "（写阶段标识，如 'Phase 1 数据探查'）")
+    if "\n" in phase or "\r" in phase:
+        sys.exit("[state_utils] checkpoint 的 --phase 不得包含换行")
     by = (args.by or NODES[node]["executor"]).strip()
+    if "\n" in by or "\r" in by:
+        sys.exit(f"[state_utils] checkpoint 的 --by 非法: {by!r}（不得含换行）")
     ckpt_dir = os.path.join(root, CHECKPOINT_DIR)
     os.makedirs(ckpt_dir, exist_ok=True)
     path = os.path.join(ckpt_dir, f"{node}.jsonl")
@@ -256,6 +266,11 @@ def cmd_checkpoint(args):
     artifacts = []
     for rel in args.artifact or []:
         full = os.path.join(root, rel)
+        # 越界拒绝：checkpoint 会读文件算 sha256 并写进账本，若不校验就成了一条
+        # "读项目外任意文件并把摘要留在项目里"的通道（也可被用来把系统文件当产物登记）。
+        if not _under(full, root) or _under(full, os.path.join(root, STATE_DIR)):
+            sys.exit(f"[state_utils] checkpoint --artifact 越界: {rel}\n"
+                     f"  只接受项目根内的产物路径，且不能是 state/ 账本自身。")
         if os.path.isfile(full):
             artifacts.append({"path": rel.replace("\\", "/"), "sha256": sha256_of(full),
                               "size": os.path.getsize(full), "state": "present"})
@@ -270,7 +285,7 @@ def cmd_checkpoint(args):
     # 续跑时无法判断哪条是最新。record 由 _append_jsonl_locked 回填 seq。
     record = {
         "node": node,
-        "phase": args.phase,
+        "phase": phase,
         "by": by,
         "ts": now_iso(),
         "done": list(args.done or []),
@@ -287,7 +302,7 @@ def cmd_checkpoint(args):
     try:
         from state_events import touch_dispatch
         touch_dispatch(root, by, "checkpoint",
-                       checkpoint={"seq": seq, "phase": args.phase, "ts": record["ts"],
+                       checkpoint={"seq": seq, "phase": phase, "ts": record["ts"],
                                    "done": len(record["done"]), "pending": len(record["pending"])})
     except Exception:
         pass  # 无 dispatch 句柄（单节点手工执行）时不写，不影响归档
@@ -312,7 +327,7 @@ def cmd_checkpoint(args):
             lines.append("备注: " + r["note"])
         lines.append("")
     save_text_atomic(md, "\n".join(lines))
-    print(f"[state_utils] checkpoint #{seq} 已落盘: {CHECKPOINT_DIR}/{node}.jsonl（阶段: {args.phase}）")
+    print(f"[state_utils] checkpoint #{seq} 已落盘: {CHECKPOINT_DIR}/{node}.jsonl（阶段: {phase}）")
 
 
 def cmd_checkpoint_list(args):

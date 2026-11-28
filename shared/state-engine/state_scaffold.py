@@ -640,7 +640,8 @@ def standard_files_content(name="", year="", problem="", language="zh"):
     }
 
 
-def scaffold(root, competition, force=False, sync_runtime=False, runtime_source=None):
+def scaffold(root, competition, force=False, sync_runtime=False, runtime_source=None,
+             profile="modeling"):
     """创建项目结构；runtime 模块仅在显式 sync_runtime 时更新，状态文件仍幂等。"""
     name, year, problem, language = (competition.get(k, "") for k in ("name", "year", "problem", "language"))
     dirs = STANDARD_DIRS
@@ -698,6 +699,7 @@ def scaffold(root, competition, force=False, sync_runtime=False, runtime_source=
             },
             "meta": {"created_at": now_iso(), "updated_at": now_iso(), "seq": 0, "skill_version": "2.0.0",
                      "platform_mode": "", "current_round": None, "current_stage": None, "state_git_sha": None,
+                     "workflow_profile": profile,
                      "generator": "state_utils.py init"},  # 状态真实性标记：audit 据此识别"手工伪造状态（绕过 CLI）"
         }
         for nid, info in NODES.items():
@@ -972,10 +974,14 @@ def cmd_init(args):
         print("[state_utils] ⚠ --force: 将重建 decision_log/registry/cases/节点首页，已有状态会被清空")
     competition = {"name": args.name or os.path.basename(root), "year": args.year or "",
                    "problem": args.problem or "", "language": args.language or "zh", "git": args.git}
+    profile = getattr(args, "profile", None) or "modeling"
     scaffold(root, competition, force=args.force, sync_runtime=args.sync_runtime,
-             runtime_source=args.runtime_source)
+             runtime_source=args.runtime_source, profile=profile)
     print(f"[state_utils] init 完成: {root}")
     print("[state_utils] 已预建: decision_log / dashboard / registry / search_sources / cases / 9 份节点首页")
+    print(f"[state_utils] 工作流轨: {profile}"
+          + ("（数学建模竞赛全流程）" if profile == "modeling"
+             else "（通用学术任务；不适用的建模节点用 node-skip <Nx> --reason \"<原因>\" 标 not_applicable）"))
     print("[state_utils] 脚本已复制到 state/state_utils.py（项目内统一用: python state/state_utils.py <命令>）")
     # 2.0.0：若 Data/raw 已有数据，立即建立只读锁定基线（此时尚未经过任何处理，
     # 是唯一可信的"处理前"时点；由此封堵 dataprep 先改数据再登记血缘的漏洞）。
@@ -1143,6 +1149,17 @@ _BUILTIN_GATES = {
     **{g: {"id": g, "kind": "auto"} for g in ("W1",)},
     **{g: {"id": g, "kind": "human"} for g in ("H1", "H2", "H3")},
 }
+
+
+def _gate_threshold(gate_id, key, default=None):
+    """读门禁阈值（gates-registry.json 的 thresholds）。
+
+    门禁阈值在 registry 里声明、却由代码各自硬编码，是"两处事实源"：
+    改 registry 不生效、改代码 registry 说谎。所有阈值读取统一走本函数。
+    """
+    registry = _load_gate_registry()
+    thresholds = (registry.get(gate_id) or {}).get("thresholds") or {}
+    return thresholds.get(key, default)
 
 
 def cmd_gate_set(args):

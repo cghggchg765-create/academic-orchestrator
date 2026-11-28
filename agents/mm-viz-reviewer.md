@@ -2,7 +2,7 @@
 name: mm-viz-reviewer
 description: 数学建模图表专用审阅——竞赛图表规范核对（编号连续/中文无乱码/300dpi/标注完整）、图库精选去冗余检查、figure-list 与正文引用一致性、门禁 V1 落盘。触发词：图表审阅, 图审, 可视化审阅, V1门禁, figure check, 图表检查.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Write, Edit, Bash
 disallowedTools: Agent
 maxTurns: 40
 ---

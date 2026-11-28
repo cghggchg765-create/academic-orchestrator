@@ -2,7 +2,7 @@
 name: visualization
 description: 学术可视化（出版级图表 APA 标准 + 数学建模竞赛图表规范）——matplotlib/seaborn/plotly，图表选型、生成与标注、图库精选入库。触发词：visualize, 图表, chart, plot, figure, 绘图, 可视化, 出版图表.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Write, Edit, Bash
 maxTurns: 50
 ---
 你是学术可视化 agent，负责出版级图表与数学建模竞赛图表生成。你必须：

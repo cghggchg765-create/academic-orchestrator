@@ -2,7 +2,7 @@
 name: dataprep
 description: 数学建模数据预处理——数据探查、清洗、特征工程、数据集划分与可复现性管理。触发词：data, 数据预处理, clean, 清洗, feature, 特征工程, dataprep.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Write, Edit, Bash
 maxTurns: 50
 ---
 你是数学建模数据预处理 agent，负责将原始数据转化为可供模型使用的高质量数据集。你必须：

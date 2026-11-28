@@ -139,7 +139,7 @@ metadata:
 | 4.10 附录代码有注释 | | | |
 | 4.11 正文无评审/对照元语言（"与获奖论文一致"、"作者计算"、"获奖论文参数矛盾"、"与参考结果对比"等） | | | |
 | 4.12 无 AI 味段式（段落不以"黑体关键词+冒号+句子"开头；无段前手写编号 (1)/①②） | | | |
-| 4.13 图表之间均有过渡叙述（无表-表/图-表紧贴）；图表标题规范（表题表上方居中、图题图下方居中、"图N 对象+内容"） | | | |
+| 4.13 图表之间均有过渡叙述（无表-表/图-表紧贴）；图表标题规范（表题表上方居中、图题图下方居中、"图N 对象+内容"）；🔴 图题是论文 `\caption`，**不得画进图片**（图内出现"图 N:"= FAIL，规范归 `mm-visualization` 铁律节） | | | |
 | 4.14 模型缺点/改进方向写成连贯段落（论点+依据+影响），无“序号+一句话”机械罗列 | | | |
 | 4.15 图题/表注不含内部文件路径、canonical 等工程黑话；数据来源为简短学术注释 | | | |
 | 4.16 分片审阅只覆盖 manifest 指定章节/小节/问题，报告含 scope_id、位置、evidence；不以整篇泛评替代局部核对 | | | |
@@ -201,6 +201,8 @@ metadata:
 ## 去 AI 化检查清单
 
 识别 AI 生成文本的常见模式，进行针对性修改：
+
+> 🔴 **加载边界（避免与 humanizer 的"仅供 humanize"规则冲突）**：本清单是 **reviewer 自用**的轻量检测口径，用于计入"表述清晰性"维度。`humanizer` / `academic-humanize` 声明仅供 `humanize` 子代理加载，**reviewer 不加载它们**；N8 终审前的 36 模式全量检测由 orchestrator 委托 `humanize` 子代理执行并按报告返修。
 
 ### 用词模式检查
 
@@ -353,7 +355,7 @@ Step 10: 按优先级修改后重新评审（Re-Review 衔接）
 | 资源 | 说明 |
 |------|------|
 | `mm-iteration-engine/SKILL.md` | 状态统一节点 + 论文环评分体系（termination.paper / 硬上限 / 仲裁） |
-| `mm-latex-writing/SKILL.md` | 论文写作规范（10 节结构 + 5_Report_Paper/LaTeX/） |
+| `mm-latex-writing/SKILL.md` | 论文写作规范（10 节结构 + `ReportPaper/LaTeX/` 落点） |
 | `mathematical-modeling/SKILL.md` | 全流程总控（9 阶段 + 产物落点映射） |
 | `state/registry.json` | N7 论文配对审阅（reviewer 论文评审模式） |
 | `state/decision_log.json` | 论文环 rounds[] / gates S<n>-N7 / W2 状态 |

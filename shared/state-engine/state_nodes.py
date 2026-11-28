@@ -466,6 +466,64 @@ def require_node_deliverables(root, node, allow_empty=False, allow_no_checkpoint
             )
 
 
+def cmd_node_skip(args):
+    """把节点显式标为 not_applicable（非建模学术任务用；留痕到 steps/node 记录）。
+
+    通用性问题：NODES 是 9 节点建模流水线，但插件的定位是"学术科研泛用"。
+    写期刊论文、做文献综述没有"数据预处理/建模/调优/代码迭代"这些环节，
+    旧实现下这些节点只能停在 pending，任何下游节点都因上游未 completed 被拒——
+    非建模任务在结构上无法进入流程。本命令给出唯一合法出口：**显式声明不适用**，
+    而不是伪造 completed 或跳过门禁。
+
+    与"伪造完成"的区别（这是本命令存在的全部理由）：
+      · 状态写 not_applicable，不写 completed，不写任何门禁 PASS；
+      · 必须给 --reason，写进节点记录与 steps 账本，审阅可核查；
+      · 只能跳"本节点及其全部下游都无产物需求"的情形——下游仍要求本节点
+        产物时会由 require_artifact_present 拦下（不会静默放行）。
+    """
+    root = os.path.abspath(args.dir)
+    require_node(args.node)
+    node = args.node
+    if node == "N0":
+        sys.exit("[state_utils] N0 是项目初始化节点，不可标 not_applicable")
+    reason = (args.reason or "").strip()
+    if not reason:
+        sys.exit('[state_utils] node-skip 必须提供 --reason（说明为什么该节点对本任务不适用），'
+                 '例如 --reason "期刊论文无建模/调优环节"')
+    if "\n" in reason or "\r" in reason or "|" in reason:
+        sys.exit(f"[state_utils] node-skip 的 --reason 非法: {reason!r}（不得含换行/竖线）")
+    state = load_state(root)
+    rec = state["nodes"].setdefault(node, {})
+    prev = rec.get("status", "pending")
+    if prev != "pending":
+        # 只有"还没开工"的节点才能声明不适用。in_progress 意味着已投入工作、可能已有产物，
+        # 改标 not_applicable 等于把进行中的节点连同其产物一起抹掉（且下游会据此放行），
+        # 这不是"声明不适用"而是"覆盖既有事实"。已完成同理。
+        # 若确实判断错了要撤回：先用 cascade-invalidate 回到 pending，再 node-skip。
+        sys.exit(f"[state_utils] 节点 {node} 当前状态为 {prev}，不能改标 not_applicable"
+                 f"（只有 pending 未开工的节点可声明不适用）。\n"
+                 f"  若确属误判需要撤回：先 `cascade-invalidate --node {node} --apply` "
+                 f"使其回到 pending，再执行 node-skip。")
+    rec["status"] = "not_applicable"
+    rec.setdefault("skips", []).append(
+        {"at": now_iso(), "previous_status": prev, "reason": reason,
+         "by": getattr(args, "by", None) or "orchestrator"})
+    # 不写门禁 PASS：门禁保持 pending，审计能看出"该节点从未被审阅"
+    save_state(root, state)
+    # 留痕到节点 steps 账本（审阅与接手复核读它）
+    steps_file = os.path.join(root, STATE_DIR, "nodes", NODES[node]["dir"], "steps.md")
+    os.makedirs(os.path.dirname(steps_file), exist_ok=True)
+    line = f"- [{now_iso()}] (node-skip) not_applicable: {require_single_line(reason, 'node-skip 的 --reason')}"
+    if not os.path.exists(steps_file):
+        save_text_atomic(steps_file, f"# {node}-{NODES[node]['name']} 执行小步骤记录\n\n{line}\n")
+    else:
+        with open(steps_file, "r", encoding="utf-8") as fh:
+            text = fh.read()
+        save_text_atomic(steps_file, text.rstrip("\n") + f"\n{line}\n")
+    print(f"[state_utils] node-skip: {node} -> not_applicable（{reason}）"
+          f"\n  下游节点会据此放行前置检查；产物仍需真实存在（若下游声明依赖本节点产物）。")
+
+
 def cmd_node_log(args):
     """记录节点执行小步骤（追加到 state/nodes/<name>/steps.md，时间线留痕；配合 todo 动态更新进度）。"""
     root = os.path.abspath(args.dir)
@@ -473,8 +531,13 @@ def cmd_node_log(args):
     step = (args.step or "").strip()
     if not step:
         sys.exit("[state_utils] node-log 必须提供 --step <小步骤描述>")
+    # steps.md 是行式账本：每条记录一行。带换行的 --step 会再起行进而伪造留痕条目
+    # （如伪造一条 "2020-01-01 (admin) 已批准"）。多步请分多次调用。
+    require_single_line(step, "node-log 的 --step", 1000)
     node = args.node
     by = (args.by or NODES[node]["executor"]).strip()
+    if "\n" in by or "\r" in by or "|" in by:
+        sys.exit(f"[state_utils] node-log 的 --by 非法: {by!r}（不得含换行/竖线）")
     steps_file = os.path.join(root, STATE_DIR, "nodes", NODES[node]["dir"], "steps.md")
     os.makedirs(os.path.dirname(steps_file), exist_ok=True)
     line = f"- [{now_iso()}] ({by}) {step}"
@@ -505,6 +568,7 @@ def cmd_todo(args):
         item = (args.item or "").strip()
         if not item:
             sys.exit("[state_utils] todo add 必须提供 <待办描述>")
+        require_single_line(item, "todo add 的 <待办描述>", 500)
         tag = f"[{args.node}] " if getattr(args, "node", "") else ""
         line = f"- [ ] {tag}{item}"
         if any(l.strip() == line for l in lines):

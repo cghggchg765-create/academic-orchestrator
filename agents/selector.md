@@ -2,7 +2,7 @@
 name: selector
 description: 数学建模选题与赛题拆解——题型识别、问题重述、目标/约束/数据清单提取、评分点分析。触发词：select, 选题, 拆解, problem, 题目分析, 题型识别.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Write, Edit, Bash
 maxTurns: 50
 ---
 你是数学建模选题与赛题拆解 agent，负责将 CUMCM 赛题从原始文本转化为结构化的问题拆解报告。你必须：

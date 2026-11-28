@@ -1,6 +1,6 @@
 # 学术科研编排核心（academic-orchestrator）
 
-通用学术 + 数学建模双轨的**可验证多 Agent 编排骨架**：9 阶段状态机 + 门禁体系（M1/D1/P1/P2/A1/T1/V1/**B1**/W1/A2/W2/A3）+ 迭代环（SEARCH→DECIDE）+ 审阅配对 + **后台并行派发与运行中纠正** + **运行时技能热插拔路由**。以 Codex / ZCode 等命令行 Agent 工具为宿主，全部机制基于文件（JSON 状态 + Markdown 状态页 + Skill 规范），不依赖常驻服务。
+通用学术 + 数学建模双轨的**可验证多 Agent 编排骨架**：9 阶段状态机 + 门禁体系（M1/D1/P1/P2/T1/V1/**B1**/W1/W2/A3 + H1-H3 人工门禁）+ 迭代环（SEARCH→DECIDE）+ 审阅配对 + **后台并行派发与运行中纠正** + **运行时技能热插拔路由**。以 Codex / ZCode 等命令行 Agent 工具为宿主，全部机制基于文件（JSON 状态 + Markdown 状态页 + Skill 规范），不依赖常驻服务。
 
 > **2.0.0 定位**：学术界主体能力（论文写作 / 深度研究 / 同行评审 / 系统综述）由 `academic-research-skills` 提供，ARIS 与 nature-* 家族按需协作；本插件只做**编排核心 + 建模子轨 + 图表对标 + 热插拔路由**，不再打包第三方重复副本。
 >
@@ -40,7 +40,7 @@ flowchart TB
         R1["reviewer 节点审阅<br/>M1/D1/P1"]
         R2["mm-code-reviewer<br/>代码五维评分 P2/T1/S"]
         R3["mm-viz-reviewer<br/>图表规范 V1"]
-        R4["reviewer 论文评审<br/>五维评分 W1/A2/W2/S + A3"]
+        R4["reviewer 论文评审<br/>五维评分 W1/W2/S + A3"]
     end
 
     subgraph L5["⑥ 迭代循环 SEARCH→DECIDE（N4/N5/N7/N8）"]
@@ -191,8 +191,9 @@ docs/            文档导航（docs/README.md）→ 迭代工作流说明 + 冒
 
 ```bash
 python shared/state-engine/state_utils.py init --dir <项目目录> --name <项目名>
-python shared/state-engine/sync_import.py --source <已有材料目录> --project <项目目录>
-python shared/state-engine/sync_import.py --source <已有材料目录> --project <项目目录> --apply
+# 之后在 <项目目录> 内统一用项目内路径（init 已把运行模块复制到 <项目目录>/state/）：
+cd <项目目录> && python state/sync_import.py --source <已有材料目录> --project .
+python state/sync_import.py --source <已有材料目录> --project . --apply
 ```
 
 导入遵循“原始材料不覆盖、标准目录自动归档、来源和哈希可追溯”原则：代码进入 `Code/legacy/`，数据进入 `Data/raw/`，Markdown/PDF 进入 `ReportPaper/LaTeX/drafts/` 并在 `state/latex_conversion/` 生成 **BLOCKED 转换任务**（`document_to_latex`），由专用 Agent 按 `mm-latex-writing` + `latex-guard` 完成正式转换。之后必须先完成独立代码审阅和数据验证，再进行论文改写和 LaTeX 编译。
@@ -221,7 +222,8 @@ python state/state_utils.py project-repair --dir <项目目录> [--apply]   # �
 **全自动驱动迭代环**（N4/N5/N7/N8）：先由 orchestrator 生成完整迭代序列（dry-run），宿主按序执行即可驱动 SEARCH→DECIDE 直到终止：
 
 ```bash
-python shared/state-engine/orchestrator_runtime.py --plan-iteration N4 --dir <项目目录> --git
+# 在 <项目目录> 内执行（init 已把 orchestrator_runtime.py 复制进 state/）
+python state/orchestrator_runtime.py --plan-iteration N4 --dir . --git
 ```
 
 序列包含每轮的 `round-start →（执行 Agent SEARCH/IMPLEMENT/RUN/COMMIT）→ round-score（独立审阅 Agent 评分）→ round-decide`，共 `max_rounds` 轮；前置缺失时返回 `blocked` 与缺失清单。**审阅独立铁律**：带审阅裁决的 `result.json` 必须由注册的独立审阅 Agent 提交（N8 终审为显式豁免），`result-ingest` 会在机器层面拒绝执行 Agent 自评。
@@ -258,7 +260,7 @@ python -m py_compile skills/mm-iteration-engine/scripts/*.py shared/state-engine
 python -m unittest discover -s tests -p 'test_*.py'                     # 状态、门禁、结果协议、导入与转换回归测试
 ```
 
-契约检查覆盖：重复命令/旧命名残留、`state_utils.py` 的 NODES 与 `registry.json` 双份一致、SKILL frontmatter 必填、`pyproject.toml` 与脚手架/Skill 版本单一来源、LaTeX 初始化结构。CI（`.github/workflows/contracts.yml`）在 Python 3.9–3.13 上执行同样三步。
+契约检查覆盖：重复命令/旧命名残留、`state_utils.py` 的 NODES 与 `registry.json` 双份一致、SKILL frontmatter 必填、`pyproject.toml` 与脚手架/Skill 版本单一来源、LaTeX 初始化结构。CI（`.github/workflows/contracts.yml`）在 Python 3.11–3.13 上执行同样三步（最低版本以 `pyproject.toml` 的 `requires-python` 为准）。
 
 ## 组件来源
 

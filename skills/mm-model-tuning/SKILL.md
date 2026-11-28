@@ -79,12 +79,14 @@ metadata:
 
 ### 循环终止条件
 
+> 🔴 **阈值单一事实源**：轮数上限、达标分、平台期参数一律读 `state/decision_log.json` 的 `termination.code`（默认 pass 7.0 / target 8.0 / max_rounds 5 / plateau window 2 & epsilon 0.3，定义与裁决动作见 `mm-iteration-engine` §7/§9）。本技能**只列判据类型，不另立数字**——两处各写一套阈值正是"提升饱和 < 1% vs plateau epsilon 0.3"冲突的来源。
+
 | 条件 | 说明 |
 |------|------|
-| 性能指标达标 | 达到预设阈值（如准确率 > 90%） |
-| 提升饱和 | 连续两轮提升 < 1% |
-| 迭代次数上限 | 最多 5 轮调优 |
-| 时间限制 | 国赛时间有限，单轮调优 < 30 分钟 |
+| 性能指标达标 | 达到预设指标阈值（如准确率 > 90%，属业务口径，写进 `ModelDocs/validation-plan`） |
+| 提升饱和（平台期） | 判据由 `termination.code.plateau`（window / epsilon）定义，本技能不另设百分比 |
+| 迭代次数上限 | 由 `termination.code.max_rounds` 定义 |
+| 时间限制 | 调度约束（非评分阈值）：单轮调优预算见 `mm-algorithm-dev` 时间预算表 |
 
 ---
 
@@ -356,7 +358,7 @@ print(f"稳定性: {np.mean(stability_scores):.4f} ± {np.std(stability_scores):
 | 2 | 搜索空间太大 | 调优耗时过长 | 先粗搜再细搜 |
 | 3 | 不做敏感性分析 | 不知道参数影响 | 单因素扰动法 |
 | 4 | 不报告方差 | 只看均值误导 | 报告 mean ± std |
-| 5 | 调优轮数无上限 | 时间浪费 | 最多 5 轮 |
+| 5 | 调优轮数无上限 | 时间浪费 | 上限读 `termination.code.max_rounds`，不自行另设数字 |
 
 ---
 

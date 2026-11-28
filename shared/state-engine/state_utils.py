@@ -83,6 +83,10 @@ def main():
     p.add_argument("--force", action="store_true", help="强制重建（清空已有状态）")
     p.add_argument("--sync-runtime", action="store_true", help="在不触碰项目状态的前提下同步最新 state/*.py 运行模块")
     p.add_argument("--runtime-source", help="运行模块源目录（包含 state_utils.py；项目内副本同步时显式指定）")
+    p.add_argument("--profile", choices=["modeling", "academic"], default="modeling",
+                   help="工作流轨：modeling=数学建模竞赛全流程（默认，problem_lock 五项事实）；"
+                        "academic=通用学术任务（期刊论文/文献综述，problem_lock 只需研究目标，"
+                        "不适用的建模节点用 node-skip 标 not_applicable）")
     p.set_defaults(func=cmd_init)
 
     p = sub.add_parser("dump", help="打印 decision_log.json")
@@ -129,6 +133,13 @@ def main():
     p.add_argument("--skip-prereq", action="store_true",
                    help="跳过未开工/上游完成守卫（仅单测/历史项目迁移，会写 meta.prereq_skips 留痕）")
     p.set_defaults(func=cmd_node_finish)
+
+    p = sub.add_parser("node-skip", help="把节点显式标 not_applicable（非建模学术任务：期刊论文/文献综述无建模环节）")
+    p.add_argument("node")
+    p.add_argument("--reason", required=True, help="为什么该节点对本任务不适用（写入留痕，审阅可核查）")
+    p.add_argument("--by", help="执行人/Agent（默认 orchestrator）")
+    p.add_argument("--dir", default=".")
+    p.set_defaults(func=cmd_node_skip)
 
     p = sub.add_parser("node-review", help="登记节点审阅记录（审阅 Agent 调用；FAIL/BLOCKED 必须附 evidence）")
     p.add_argument("node"); p.add_argument("--agent", required=True)

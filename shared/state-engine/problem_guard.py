@@ -99,7 +99,10 @@ def create(args: argparse.Namespace) -> None:
         raise ValueError(f"题目原文不存在: {source}")
     lists = {}
     for key in REQUIRED:
-        raw = getattr(args, key)
+        raw = getattr(args, key, None)
+        if raw is None:
+            lists[key] = []
+            continue
         try:
             value = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -107,6 +110,22 @@ def create(args: argparse.Namespace) -> None:
         if not isinstance(value, list) or not value:
             raise ValueError(f"{key} 必须是非空 JSON 数组")
         lists[key] = value
+    # profile 分口径（argparse 的 required 不能按 profile 动态决定，必须在这里显式校验）：
+    #   modeling（默认，竞赛/建模任务）：五项事实全要——它们就是后续节点与门禁的判据来源；
+    #   academic（期刊论文/文献综述）：只需 research objectives，其余四项无对应概念，
+    #     强制填只会逼用户编造内容骗过参数校验。
+    from state_defs import workflow_profile
+    profile = workflow_profile(str(project))
+    if profile == "academic":
+        missing = [] if lists.get("objectives") else ["objectives"]
+    else:
+        missing = [k for k in REQUIRED if not lists.get(k)]
+    if missing:
+        raise ValueError(
+            f"{profile} 轨缺少必填事实: {', '.join(missing)}"
+            + ("（academic 轨只需 --objectives）" if profile == "academic"
+               else "（modeling 轨五项全需：objectives/constraints/preconditions/"
+                    "data_requirements/evaluation_metrics）"))
     try:
         portable_source = source.relative_to(project)
         source_path = portable_source.as_posix()
@@ -214,7 +233,14 @@ def main() -> int:
     p.add_argument("--figure-mode", choices=["vision", "human", "none"], default="none",
                   help="题目是否含图形及处理方式：vision=PDF 转图片交视觉模型；human=请求人工描述")
     for key in REQUIRED:
-        p.add_argument(f"--{key.replace('_', '-')}", dest=key, required=True, help="JSON 数组")
+        # academic 轨（期刊论文/文献综述）没有"约束/前提/数据需求/评价指标"这些建模概念，
+        # 强制填五项只会逼用户编造内容来通过 argparse。只要求 research objectives，
+        # 与 state_defs.verify_problem_lock 和 state_audit.audit_problem_lock 的 profile 分口径一致。
+        # 建模轨（modeling，默认）保持五项必填。
+        p.add_argument(f"--{key.replace('_', '-')}", dest=key,
+                      required=(key == "objectives"), default=None,
+                      help="JSON 数组" + ("（academic 轨只需此项）" if key == "objectives"
+                                         else "（仅建模轨必填）"))
     p.set_defaults(func=create)
     p = sub.add_parser("verify", help="检查题目原文和结构化事实是否发生偏移")
     p.add_argument("--project", required=True)

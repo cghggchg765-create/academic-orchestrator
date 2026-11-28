@@ -45,6 +45,21 @@ PLUGIN_CACHE = HOME / ".zcode" / "cli" / "plugins" / "cache"
 # 所有可能存放 skill 的根：路径探测一律走这张表，避免各处各写一份而漏查。
 SKILL_ROOTS = (ZCODE_SKILLS, AGENTS_SKILLS, REPO / "skills")
 
+# 项目侧自包含判据（与 state_utils.py / state_scaffold.py 的分发清单保持一致）。
+# state_utils.py 是门面，缺任一兄弟模块 → 项目内 CLI 整体 import 失败。
+STATE_RUNTIME_MODULES = (
+    "state_defs.py", "state_scaffold.py", "state_nodes.py", "state_review.py",
+    "state_audit.py", "state_rounds.py", "state_search.py", "state_scopes.py",
+    "state_skills.py", "state_progress.py", "state_events.py", "state_guard.py",
+    "case_search_lib.py", "legacy_names.py", "orchestrator_runtime.py",
+    "problem_guard.py", "resilience.py", "state_isolation.py", "sync_import.py",
+)
+# init 分发到 state/tools/ 并在项目 scripts/ 生成转发入口的项目内工具。
+PROJECT_TOOLS = (
+    "validate_data_lineage.py", "raw_lock.py", "external_isolation.py",
+    "code_structure_audit.py", "fig_caption_lint.py",
+)
+
 
 def _read_frontmatter(skill_md: Path):
     """返回 frontmatter 的顶层键名集合与 name/description；解析失败返回 (None, None, None)。"""
@@ -223,12 +238,48 @@ def run_lint() -> dict:
         return {"ok": False, "reason": str(exc)}
 
 
+def check_project(root: Path) -> dict:
+    """检查一个已 init 的项目是否自包含（拷到另一台机器能否直接跑）。
+
+    文档承诺 ``--root <项目>`` 会让本脚本"同时检查某个项目能否开工"，
+    但原先 argparse 没有注册该参数（直接报 unrecognized arguments）。
+    这里补齐：项目侧的自包含判据只有两条硬要求——
+      1. ``state/state_utils.py`` 与兄弟运行模块存在（缺一个 CLI 就全崩）；
+      2. ``state/tools/`` 下的项目内工具与 ``scripts/`` 转发入口存在。
+    缺项目时不报错（允许在未 init 的仓库里做安装自检）。
+    """
+    root = Path(root).resolve()
+    checks: dict[str, dict] = {}
+    if not (root / "state" / "decision_log.json").is_file():
+        return {"ok": False, "initialized": False,
+                "reason": f"{root} 未初始化（缺 state/decision_log.json）；先跑 "
+                          f"python shared/state-engine/state_utils.py init --dir {root}",
+                "checks": checks}
+    runtime = root / "state" / "state_utils.py"
+    checks["state_utils"] = {"ok": runtime.is_file(), "path": str(runtime)}
+    # 兄弟运行模块：state_utils 是门面，缺任一被 import 的模块即整体不可用
+    sibling_missing = [name for name in STATE_RUNTIME_MODULES
+                       if not (root / "state" / name).is_file()]
+    checks["runtime_modules"] = {"ok": not sibling_missing, "missing": sibling_missing}
+    # 项目内工具（init 从插件分发；缺了 D1/隔离/图注门禁在项目内不可执行）
+    tool_missing = [name for name in PROJECT_TOOLS
+                    if not (root / "state" / "tools" / name).is_file()]
+    checks["state_tools"] = {"ok": not tool_missing, "missing": tool_missing}
+    shim_missing = [name for name in PROJECT_TOOLS
+                    if not (root / "scripts" / name).is_file()]
+    checks["scripts_shims"] = {"ok": not shim_missing, "missing": shim_missing}
+    bad = [k for k, v in checks.items() if not v["ok"]]
+    return {"ok": not bad, "initialized": True, "path": str(root),
+            "missing": bad, "checks": checks}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="首次安装自检")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--tier", choices=["required", "recommended", "optional"],
                     help="只检查该档位及以上")
     ap.add_argument("--skip-lint", action="store_true", help="跳过 lint（较慢）")
+    ap.add_argument("--root", help="同时检查某个已 init 的项目是否自包含（能否拷到另一台机器直接跑）")
     args = ap.parse_args()
 
     if not MANIFEST.is_file():
@@ -250,12 +301,13 @@ def main() -> int:
 
     runtime = check_repo_runtime()
     lint = {"ok": True, "skipped": True} if args.skip_lint else run_lint()
+    project = check_project(Path(args.root)) if args.root else None
 
     blocked = [r for r in results if r["tier"] == "required" and not r.get("ok")]
     degraded = [r for r in results if r["tier"] == "recommended" and not r.get("ok")]
     optional_missing = [r for r in results if r["tier"] == "optional" and not r.get("ok")]
 
-    if blocked or not runtime["ok"] or not lint["ok"]:
+    if blocked or not runtime["ok"] or not lint["ok"] or (project is not None and not project["ok"]):
         status = "BLOCKED"
     elif degraded:
         status = "DEGRADED"
@@ -270,7 +322,8 @@ def main() -> int:
         "summary": {"required_missing": len(blocked),
                     "recommended_missing": len(degraded),
                     "optional_missing": len(optional_missing),
-                    "runtime_ok": runtime["ok"], "lint_ok": lint["ok"]},
+                    "runtime_ok": runtime["ok"], "lint_ok": lint["ok"],
+                    **({"project_ok": project["ok"]} if project is not None else {})},
         "blocked": [{"id": b["id"], "reason": b.get("reason"), "repo": b.get("repo"),
                      "install": next((e.get("install") for e in manifest["sources"]
                                       if e.get("id") == b["id"]), None)} for b in blocked],
@@ -278,6 +331,7 @@ def main() -> int:
         "optional_missing": [o["id"] for o in optional_missing],
         "runtime": runtime,
         "lint": lint,
+        "project": project,
         "details": results,
     }
 
@@ -312,6 +366,19 @@ def main() -> int:
     print()
     print(f"本项目运行时: {'OK' if runtime['ok'] else '缺 ' + str(runtime['missing'])}")
     print(f"契约 lint: {'OK' if lint['ok'] else 'FAIL'}")
+    if project is not None:
+        if not project.get("initialized"):
+            print(f"目标项目: {project['reason']}")
+        elif project["ok"]:
+            print(f"目标项目: 自包含 OK（{project['path']}）")
+        else:
+            print(f"目标项目: 缺 {project['missing']}（{project['path']}）")
+            for key in project["missing"]:
+                detail = project["checks"][key]
+                names = detail.get("missing") or detail.get("path")
+                print(f"  · {key}: {names}")
+            print("  修法：在项目内重跑 "
+                  f"'python state/state_utils.py init --sync-runtime --dir {project['path']}'")
     if status == "BLOCKED":
         print()
         print("下一步：按上面「安装」列逐项补齐 required，然后重跑本脚本。")

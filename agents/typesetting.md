@@ -2,7 +2,7 @@
 name: typesetting
 description: 排版格式化——版式规范、章节层级、图表题注与引用格式统一。触发词：typeset, 排版, format, LaTeX, 引用格式, 图表题注.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Write, Edit, Bash
 disallowedTools: Agent
 maxTurns: 50
 ---

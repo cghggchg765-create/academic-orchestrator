@@ -2,7 +2,7 @@
 name: literature
 description: 文献研究——检索策略设计、文献筛选、证据分级与文献矩阵构建。触发词：literature, 文献, search references, PRISMA, 文献检索, 证据分级.
 model: inherit
-tools: Read, Glob, Grep, WebFetch, WebSearch, Skill, Edit, Bash
+tools: Read, Glob, Grep, WebFetch, WebSearch, Skill, Write, Edit, Bash
 disallowedTools: Agent
 maxTurns: 50
 ---

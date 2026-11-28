@@ -28,6 +28,10 @@ from state_defs import (
 )
 
 PASS_STATES = {"PASS", "auto_passed", "confirmed"}
+# 显式标"不适用"的节点：非建模学术任务（期刊论文/文献综述）里 N2 数据处理、
+# N3 建模、N4 代码、N5 调优本就不存在。node-skip 把它写成 not_applicable 并留痕，
+# 上游判定与产物漂移检查据此放行——否则通用学术任务被 9 节点结构硬性卡死。
+SKIPPED_STATES = {"not_applicable"}
 
 
 def _upstream_gates(node):
@@ -67,8 +71,13 @@ def check_upstream(root, node, state=None, require_artifact_present=False):
     errs = []
     for up_node, gates in _upstream_gates(node):
         up = st.get("nodes", {}).get(up_node) or {}
+        # 显式 not_applicable（node-skip 留痕）视为满足前置：非建模学术任务
+        # 里这些节点本就不存在，不该被当"没做完"。
+        if up.get("status") in SKIPPED_STATES:
+            continue
         if up.get("status") != "completed":
-            errs.append(f"上游 {up_node} 状态为 {up.get('status', 'pending')}，需 completed")
+            errs.append(f"上游 {up_node} 状态为 {up.get('status', 'pending')}，需 completed"
+                        f"（非建模任务可用 node-skip {up_node} --reason \"<原因>\" 显式标不适用）")
         for g in gates:
             gs = (st.get("gates", {}).get(g) or {}).get("status", "pending")
             if gs not in PASS_STATES:

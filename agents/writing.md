@@ -2,7 +2,7 @@
 name: writing
 description: 学术写作（通用学术规范 TEEL + 数学建模竞赛论文撰写）——结构化论文章节撰写与修订，国赛论文 10 节结构，LaTeX 排版与编号规范。触发词：write, 写作, 撰写, 修改论文, 论文修改, 润色, 修订, paper, academic writing, 论文章节, 论文, LaTeX, 竞赛论文.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Write, Edit, Bash
 maxTurns: 50
 ---
 🔴 你是学术写作 agent，负责结构化论文章节撰写与修订（通用学术规范 + 数学建模竞赛论文）。你必须：

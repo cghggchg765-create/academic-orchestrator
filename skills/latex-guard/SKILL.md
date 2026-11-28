@@ -91,6 +91,10 @@ LaTeX 浮动体（figure/table）默认自由漂移，自动寻找"最佳"位置
 - **顶部偏好**：`[t!]` —— 强制放在页面顶部
 
 > ⚠️ **`[H]` 是"核武器"**：它完全绕过 LaTeX 浮动机制，可能导致页面底部大量空白。仅在定稿阶段、确认排版无问题后使用。日常写作优先用 `[hbt!]`。
+>
+> 🔴 **默认禁用位置（与 §1.4.1 一致，非矛盾）**：正文段落内部与图表常规插入**一律用 `[htbp]`/`[hbt!]`，禁止 `[H]`**（`[H]` 会把图表硬塞进段落中间截断文字，见 §1.4.1 与附录 A.15）。`[H]` 只在两种**受控**场合使用：① `minipage` 内绑定（§1.3.3，不绑就脱盒）；② 定稿阶段逐页精调的个别图表。
+>
+> 🔴 **跨技能适用边界**：本技能面向学位论文模板（NEU-Thesis 等）。**若目标文档是数学建模竞赛论文（CUMCM，项目结构为 `ReportPaper/LaTeX/` + `shared/contracts/submission/cumcm_2026_format_profile.json`），版面规则由 `mm-latex-writing` 拥有——那里禁止 `[H]` 硬插**，本技能只借用其编译排错方法，浮动位置修复必须在 `[htbp]` / `\FloatBarrier` / `minipage` 范围内选。
 
 #### 1.3.3 强制内容绑定（最可靠）
 
@@ -750,7 +754,7 @@ rg "Warning.*Citation" Thesis.log         # 查看引用问题
 4. **引用缺失(Undefined citation)**：完整4步编译链是最可靠方案
 5. **中文乱码**：必须用 `xelatex`，不要用 `pdflatex`
 6. **空白页**：模板 `openright` 规范；草稿用 `\let\cleardoublepage\clearpage`
-7. **图表跨页**：浮动体用 `[H]` 强制锁定位置，或用 `\FloatBarrier` 屏障
+7. **图表跨页**：`minipage` 绑定或 `\FloatBarrier` 屏障（默认）；定稿阶段个别图表可用 `[H]`（受控，见 §1.3.2 边界）
 8. **公式与解释分离**：用 `minipage` 捆在一起，或用 `\nopagebreak[4]` 阻断开裂
 9. **段尾孤行**：导言区设 `\clubpenalty=10000` + `\widowpenalty=10000` + `\raggedbottom`
 10. **三线表缺失**：只用 `\toprule` `\midrule` `\bottomrule`
@@ -758,7 +762,7 @@ rg "Warning.*Citation" Thesis.log         # 查看引用问题
 12. **英文期刊名未斜体**：BibTeX 的 `journal` 字段自动处理
 13. **单位与数字无空格**：用 `\Unit{cm}` 宏
 14. **公式变量未斜体**：变量用 `$x$`，单位用 `\mathrm{m}`
-15. **图题分离**：`\begin{figure}[H]` 锁定图片位置
+15. **图题分离**：定稿前 `\begin{figure}[H]` 锁定图片位置（🔴 竞赛论文禁用 `[H]`，见 §1.3.2 适用边界；改 `[htbp]` + `\FloatBarrier`）
 16. **图片模糊**：导出时设 `dpi=300`
 17. **占位符残留**：编译后用脚本扫描 `(作者姓名)` 等关键字
 18. **目录页码不匹配**：必须2次 xelatex 解析交叉引用
@@ -846,7 +850,7 @@ rg "Warning.*Citation" Thesis.log         # 查看引用问题
 |-------|--------|------|
 | 三线表缺失 | 有竖线/多余横线 | 只用 `\toprule` `\midrule` `\bottomrule` |
 | 跨页割裂 | 无表头续页 | `longtable` + `\endhead` |
-| 表题分离 | 不在同一页 | `\begin{table}[H]` 锁定 |
+| 表题分离 | 不在同一页 | `minipage` 绑定或 `\FloatBarrier`；定稿可 `[H]`（见 §1.3.2 边界） |
 | 列宽不均 | 溢出或过空 | 用 `p{3cm}` 固定列宽 |
 | 表注缺失 | 无数据来源 | `\tablefootnotesize 注：...` |
 
@@ -856,7 +860,7 @@ rg "Warning.*Citation" Thesis.log         # 查看引用问题
 |-------|--------|------|
 | 图题缺失 | 图号后无文字 | 每个 `\caption{}` 填标题 |
 | 图号不连续 | 缺图3.2 | 检查 `\label` 和引用 |
-| 图题分离 | 图题跨页 | `\begin{figure}[H]` |
+| 图题分离 | 图题跨页 | `minipage` 绑定或 `\FloatBarrier`；定稿可 `[H]`（竞赛论文禁用，见 §1.3.2） |
 | 分辨率低 | 模糊/锯齿 | 导出 dpi=300，PNG/PDF |
 | 引用格式错误 | 图2-1 → 图2.1 | `\ref{fig:xxx}` |
 

@@ -1,6 +1,9 @@
 """MM state_utils —— 独立审阅与返修命令（node-review/auto-check/review-loop/repair-check）（由 state_utils.py 拆分而来，勿手改结构；逻辑见各模块）。"""
 from state_defs import *  # noqa: F401,F403
 from state_scaffold import *  # noqa: F401,F403
+# `import *` 不会导出下划线开头的名字，必须显式导入。
+# 漏了会在真实调用路径上抛 NameError——门禁是"崩掉"而不是"判不通过"，比检查失效更危险。
+from state_scaffold import _gate_threshold  # noqa: F401
 from state_audit import *  # noqa: F401,F403
 
 def require_correction_closure(root, node, gate_id):
@@ -185,12 +188,16 @@ def require_b1_evidence(root, node, agent, evidence):
                  + ", ".join(bad[:8])
                  + ("…" if len(bad) > 8 else "")
                  + "\n  每条对标必须给 paper_id/year/locator/channel，否则视为编造。")
-    # 对标论文数（可选字段）：不足 3 篇不给 PASS
+    # 对标论文数：阈值来自 gates-registry.json 的 B1.thresholds.peer_papers_min
+    # （单一事实源）。此前这里硬编码 3，registry 里的同名字段从无人读取——
+    # 改 registry 却不生效，是"两处事实源"的典型。
+    min_peers = _gate_threshold("B1", "peer_papers_min", 3)
     for e in entries:
         n = len((e or {}).get("benchmarked") or [])
-        if n < 3:
+        if n < min_peers:
             sys.exit(f"[state_utils] 拒绝 B1 PASS：条目 {e.get('artifact_id','?')} 只对标了 {n} 篇，"
-                     f"要求 ≥3 篇同领域论文。")
+                     f"要求 ≥{min_peers} 篇同领域论文"
+                     f"（阈值见 shared/contracts/gates-registry.json B1.thresholds.peer_papers_min）。")
 
 
 def reject_dimension_split_agent(node, agent):
@@ -249,10 +256,13 @@ def cmd_node_review(args):
             sys.exit(f"[state_utils] 证据文件不存在: {ev}\n"
                      f"  审阅结论必须绑定可核对的实际产物（文件/目录），不接受路径占位。")
     skills = ",".join(s.strip() for s in args.skills.split(","))
-    summary = args.summary or ""
-    evidence = args.evidence or "-"
+    from state_defs import sanitize_table_cell
+    summary = sanitize_table_cell(args.summary or "")
+    evidence = sanitize_table_cell(args.evidence or "-")
+    agent_cell = sanitize_table_cell(args.agent, 64)
+    skills_cell = sanitize_table_cell(skills, 300)
     append_table_row(node_homepage(root, node), "审阅记录",
-                     f"| {now_iso()} | {args.agent} | {skills} | {args.result} | {summary} | 证据: {evidence} |")
+                     f"| {now_iso()} | {agent_cell} | {skills_cell} | {args.result} | {summary} | 证据: {evidence} |")
     # 门禁路由（2.0.0）：主审阅者写 REVIEW_GATE 指定的主门禁；
     # secondary 审阅者（如 mm-figure-table-benchmarker）写它自己的专项门禁，
     # 不得覆盖主门禁——否则「对标通过」会被误当成「格式规范通过」。
@@ -313,9 +323,11 @@ def cmd_auto_check(args):
     if report_path and not os.path.isfile(os.path.join(root, report_path)):
         sys.exit(f"[state_utils] 核查报告文件不存在: {report_path}")
 
+    from state_defs import sanitize_table_cell
     skills = ",".join(s.strip() for s in args.skills.split(","))
     append_table_row(node_homepage(root, node), "审阅记录",
-                     f"| {now_iso()} | {args.agent}（自动核查） | {skills} | AUTO_PASS | {summary} |")
+                     f"| {now_iso()} | {sanitize_table_cell(args.agent, 64)}（自动核查） | "
+                     f"{sanitize_table_cell(skills, 300)} | AUTO_PASS | {sanitize_table_cell(summary)} |")
     rel = save_round_report(root, node, args.round, "verification", {
         "agent": args.agent, "node": node, "round": args.round, "timestamp": now_iso(),
         "gate": gate, "result": "AUTO_PASS", "summary": summary, "report_path": report_path or None,

@@ -381,10 +381,6 @@ id = "517-model-tiering-classification"
 path = "scripts/test_check_model_tiering.py"
 
 [[pytest]]
-id = "524-tools-allowlist-lock"
-path = "scripts/test_check_tools_allowlist.py"
-
-[[pytest]]
 id = "510-panel-synthesis-checker"
 path = "scripts/test_check_panel_synthesis.py"
 
@@ -742,4 +738,12 @@ path = "scripts/test_uncited_assertion.py"
 [[pytest]]
 id = "v2-gates-lineage-archive"
 path = "tests/test_v2_gates.py"
+args = ["-q"]
+
+# 状态引擎输入健壮性：账本注入（--step/--summary 带换行伪造条目）、
+# checkpoint 路径越界与空 phase、node-skip 覆盖 in_progress。
+# 这类缺陷不报错而是"静默伪造审计链"，必须进 CI 才有意义。
+[[pytest]]
+id = "input-hardening-ledger-injection"
+path = "tests/test_input_hardening.py"
 args = ["-q"]

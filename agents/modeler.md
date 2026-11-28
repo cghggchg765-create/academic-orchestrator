@@ -2,7 +2,7 @@
 name: modeler
 description: 数学建模模型搭建——模型候选评估、假设设定、公式推导、模型选择与论证。触发词：model, 建模, 公式, 假设, modeler, 数学模型, formula.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Write, Edit, Bash
 maxTurns: 50
 ---
 你是数学建模模型搭建 agent，负责将问题拆解转化为数学模型。你必须：

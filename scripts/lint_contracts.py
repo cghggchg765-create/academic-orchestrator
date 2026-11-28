@@ -196,7 +196,11 @@ def check_component_counts() -> None:
 
 
 # 用户直接读到的组件口径文案所在文件（归档文档刻意排除：历史记录不改写）
-COUNT_DOCS = ("README.md", "能力盘点.md", "commands/mm-help.md")
+# manifest 必须纳入：安装插件时用户最先看到的是 plugin.json 的 description，
+# 它写错数量比 README 写错影响更大；且中英两段常只改了一段（实际发生过）。
+COUNT_DOCS = ("README.md", "能力盘点.md", "commands/mm-help.md",
+              ".zcode-plugin/plugin.json", ".claude-plugin/plugin.json",
+              ".codex-plugin/plugin.json")
 
 
 def check_documented_counts() -> None:
@@ -219,6 +223,142 @@ def check_documented_counts() -> None:
                 line_no = text[:match.start()].count("\n") + 1
                 error(f"{rel}:{line_no} 组件口径写 {got[0]} Agent / {got[1]} Skill / {got[2]} 命令，"
                       f"应为 {want[0]} / {want[1]} / {want[2]}（与 EXPECTED_COUNTS 一致）")
+
+
+def check_star_import_private_refs() -> None:
+    """跨模块调用的下划线函数必须真的能被解析到——否则运行到该路径就是 NameError。
+
+    真实事故：state_review.py 调 `_gate_threshold("B1", ...)`，该函数定义在
+    state_scaffold.py，而 state_review 只靠 `from state_scaffold import *` 引入。
+    Python 的 import * 在没有 __all__ 时**跳过所有 `_` 前缀名字**，于是 B1 门禁
+    每次走到 require_b1_evidence 就抛 NameError（不是"判不通过"，是崩掉）。
+    单测覆盖不到这条分支，CI 也看不出来 —— 必须静态拦住。
+
+    做法：按真实作用域模拟"这个模块能看见哪些名字"——
+      模块级 = 顶层 def/class + 顶层赋值 + 显式 import + 各 star-import 的实际导出；
+      函数内 = 模块级 + 该函数体内的局部 import + 参数与局部赋值。
+    任何对 `_name` 的调用若不在其所属作用域内 → 报错。
+    函数体内的局部 import（`from x import _y`）是合法写法，会被正确计入。
+    """
+    import ast as _ast
+
+    engine = ROOT / "shared" / "state-engine"
+    parsed = {}
+    for path in engine.glob("*.py"):
+        if path.name == "state_utils.py":
+            continue
+        try:
+            parsed[path.stem] = _ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError) as exc:
+            error(f"state-engine/{path.name} 无法解析: {exc}")
+    if not parsed:
+        return
+
+    def own_defs(tree, body=None):
+        """一个作用域内直接定义的函数/类名。"""
+        out = set()
+        for n in (body if body is not None else tree.body):
+            if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+                out.add(n.name)
+        return out
+
+    def bound_names(nodes):
+        """赋值/for/with/except/参数等绑定的名字。"""
+        out = set()
+        for n in nodes:
+            if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Store):
+                out.add(n.id)
+            elif isinstance(n, _ast.arg):
+                out.add(n.arg)
+        return out
+
+    def explicit_imports(nodes):
+        out = set()
+        for n in nodes:
+            if isinstance(n, _ast.ImportFrom):
+                out |= {(a.asname or a.name) for a in n.names if a.name != "*"}
+            elif isinstance(n, _ast.Import):
+                out |= {(a.asname or a.name).split(".")[0] for a in n.names}
+        return out
+
+    def module_all(tree):
+        """解析 __all__（支持列表/元组的字面量；非字面量返回 None）。"""
+        for n in tree.body:
+            if isinstance(n, _ast.Assign):
+                for t in n.targets:
+                    if isinstance(t, _ast.Name) and t.id == "__all__":
+                        try:
+                            return set(_ast.literal_eval(n.value))
+                        except (ValueError, TypeError, SyntaxError):
+                            return None
+        return None
+
+    # 每个模块经 star-import 实际导出的名字
+    exports = {}
+    for stem, tree in parsed.items():
+        declared = module_all(tree)
+        if declared is not None:
+            exports[stem] = declared
+        else:
+            # 无 __all__：顶层非下划线名字（含导入进来的名字）
+            exports[stem] = {d for d in own_defs(tree) if not d.startswith("_")}
+            exports[stem] |= {n for n in bound_names(_ast.walk(tree))
+                              if not n.startswith("_")}
+
+    def star_visible(nodes):
+        out = set()
+        for n in nodes:
+            if isinstance(n, _ast.ImportFrom) and any(a.name == "*" for a in n.names):
+                out |= exports.get((n.module or "").split(".")[-1], set())
+        return out
+
+    for stem, tree in parsed.items():
+        module_scope = (own_defs(tree) | explicit_imports(tree.body)
+                        | star_visible(tree.body) | bound_names(_ast.walk(tree)))
+        # 逐函数作用域检查（含嵌套函数）
+        for node in _ast.walk(tree):
+            if not isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                continue
+            fn_nodes = list(_ast.walk(node))
+            scope = module_scope | own_defs(node, node.body) | explicit_imports(fn_nodes) | bound_names(fn_nodes)
+            calls = {c.func.id for c in fn_nodes
+                     if isinstance(c, _ast.Call) and isinstance(c.func, _ast.Name)}
+            for name in sorted(calls):
+                if not name.startswith("_") or name in {"__import__"}:
+                    continue
+                if name in scope:
+                    continue
+                error(f"state-engine/{stem}.py: {node.name}() 调用 {name}()，"
+                      f"但该名字在当前作用域不可解析（import * 不导出下划线名字）"
+                      f"→ 运行到此处必 NameError。请显式 `from <模块> import {name}`。")
+
+        # 模块顶层（不在任何函数内）的调用。注意：walk 会穿过嵌套函数，
+        # 必须先剪掉所有函数/类定义，否则函数体内的局部 import 会被误报成"顶层不可解析"。
+        def top_level_calls(body):
+            out = set()
+
+            def visit(nodes):
+                for n in nodes:
+                    if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef,
+                                      _ast.ClassDef, _ast.Lambda)):
+                        continue
+                    if isinstance(n, _ast.Call) and isinstance(n.func, _ast.Name):
+                        out.add(n.func.id)
+                    for field in ("body", "orelse", "finalbody", "handlers"):
+                        sub = getattr(n, field, None)
+                        if isinstance(sub, list):
+                            visit(sub)
+
+            visit(body)
+            return out
+
+        for name in sorted(top_level_calls(tree.body)):
+            if not name.startswith("_") or name in {"__import__"}:
+                continue
+            if name in module_scope:
+                continue
+            error(f"state-engine/{stem}.py: 顶层调用 {name}() 不可解析 → 导入该模块即崩。"
+                  f"请显式 `from <模块> import {name}`。")
 
 
 def check_no_big_archives_tracked() -> None:
@@ -356,6 +496,91 @@ def check_isolation_readme_parity() -> None:
                       f"与脚本 cmd_init 的 readme.write_text）")
 
 
+def check_gate_id_references() -> None:
+    """文档里出现的门禁 id 必须是 gates-registry 真实登记的，且引用其阈值时该键要存在。
+
+    两起真实事故：
+      ① 全部 manifest/README 的门禁清单还写着 A1/A2，而代码早已删除这两个别名门禁
+         （round-decide 改为只写 S 门禁）——用户按文档去查 A1 会找不到任何留痕。
+      ② 文档写"项数见 gates-registry 的 V1 `checklist_items`"，若 registry 哪天改了键名，
+         文档就指向空气，而没人会发现（引用只在文字里）。
+    门禁 id 与阈值键都是机器可读事实源里的事实，文档引用点必须对得上。
+    """
+    import json as _json
+    import re as _re
+
+    registry_path = ROOT / "shared" / "contracts" / "gates-registry.json"
+    if not registry_path.is_file():
+        error("shared/contracts/gates-registry.json 缺失（门禁登记单一事实源）")
+        return
+    try:
+        reg = _json.loads(registry_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        error(f"gates-registry.json 无法解析: {exc}")
+        return
+
+    entries = reg.get("gates") or []
+    known = {g.get("id") for g in entries
+             if isinstance(g, dict) and isinstance(g.get("id"), str)}
+    # iteration_gates 可能是 {门禁id: {...}} 或 {描述字段: ...}；只取像门禁 id 的键
+    import re as _reid
+    for k in (reg.get("iteration_gates") or {}):
+        if _reid.fullmatch(r"[A-Z][0-9]{1,2}", str(k)):
+            known.add(str(k))
+    if not known:
+        error("gates-registry.json 未登记任何门禁 id")
+        return
+
+    # 已删除的别名门禁：出现在"门禁清单"语境里就是过期描述
+    # （说明性文字如"它们不是独立登记门禁"属正当用法，按上下文词排除）
+    retired = {"A1", "A2"}
+    explain_markers = ("不是独立", "未登记", "已删除", "不作独立", "别名")
+
+    scan_globs = ["README.md", "能力盘点.md", "commands/*.md", "agents/*.md",
+                  "skills/*/SKILL.md", ".zcode-plugin/plugin.json",
+                  ".claude-plugin/plugin.json", ".codex-plugin/plugin.json"]
+    # 形如 M1/D1/P1/P2/A1/T1/V1/... 的门禁清单串
+    chain = _re.compile(r"(?:[A-Z][0-9]\s*/\s*){2,}[A-Z][0-9]")
+    for pattern in scan_globs:
+        for path in sorted(ROOT.glob(pattern)):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(ROOT).as_posix()
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for match in chain.finditer(text):
+                ids = _re.findall(r"[A-Z][0-9]", match.group(0))
+                stale = [i for i in ids if i in retired]
+                if not stale:
+                    continue
+                ctx = text[max(0, match.start() - 80):match.end() + 80]
+                if any(m in ctx for m in explain_markers):
+                    continue
+                line_no = text[:match.start()].count("\n") + 1
+                error(f"{rel}:{line_no} 门禁清单含已删除的别名门禁 {stale}"
+                      f"（实际登记: {sorted(known)}）——应改为 S 门禁或删除")
+
+            # 引用 registry 阈值键：形如「gates-registry ... `key_name`」。
+            # 只认"该行提到 gates-registry 且同一行出现反引号标识符"这一种引用形态；
+            # 但要排除反引号里其实是文件路径/状态字段名（含 / 或 . 的、以及 gates 这类
+            # decision_log 结构键名），否则会把正当说明误判成阈值引用。
+            threshold_re = _re.compile(
+                r"gates-registry[^\n]{0,80}?`([a-z][a-z_]{2,39})`", _re.IGNORECASE)
+            not_threshold = {"gates", "nodes", "pattern", "producer", "comment",
+                             "schema", "version", "id", "node", "timing", "kind",
+                             "blocking", "criterion", "artifact", "thresholds",
+                             "enforced_by"}
+            for match in threshold_re.finditer(text):
+                key = match.group(1)
+                if key in not_threshold:
+                    continue
+                has_key = any(isinstance(g, dict) and key in (g.get("thresholds") or {})
+                              for g in entries)
+                if not has_key:
+                    line_no = text[:match.start()].count("\n") + 1
+                    error(f"{rel}:{line_no} 引用 gates-registry 的阈值键 `{key}`，"
+                          f"但没有任何门禁登记该键——文档指向空气")
+
+
 def check_naming_redlines() -> None:
     """命名红线（回归防护）：状态目录必须为 state；标准文件名不允许下划线或数字前缀。
     只检查"文件名/路径形态"的旧名（带后缀或作为目录段），不检查裸单词，
@@ -397,6 +622,74 @@ def check_naming_redlines() -> None:
         for token in banned:
             if token in text:
                 error(f"命名红线命中（{token}）: {path.relative_to(ROOT)}")
+
+
+def check_python_version_claims() -> None:
+    """文档声明的 Python 版本必须与 pyproject 的 requires-python 一致。
+
+    真实漂移：pyproject 写 >=3.11、CI 跑 3.11/3.12/3.13，而 README 与 CONTRIBUTING
+    长期写 "Python 3.9+"（CI 3.9/3.11/3.13）。用户按文档在 3.9 上装会直接失败，
+    而且这类版本声明没人会在改 CI 时想起来同步——必须机器守。
+    """
+    import re as _re
+    pyproject = ROOT / "pyproject.toml"
+    if not pyproject.is_file():
+        return
+    text = pyproject.read_text(encoding="utf-8", errors="replace")
+    match = _re.search(r'requires-python\s*=\s*">=?\s*(\d+)\.(\d+)"', text)
+    if not match:
+        return
+    min_major, min_minor = int(match.group(1)), int(match.group(2))
+    min_ver = f"{min_major}.{min_minor}"
+
+    # 只检查"最低版本"声明；上限/范围描述不在此列
+    for rel in ("README.md", "CONTRIBUTING.md"):
+        path = ROOT / rel
+        if not path.is_file():
+            continue
+        body = path.read_text(encoding="utf-8", errors="replace")
+        for m in _re.finditer(r"Python\s*(\d+)\.(\d+)\s*\+", body):
+            got = f"{m.group(1)}.{m.group(2)}"
+            if (int(m.group(1)), int(m.group(2))) < (min_major, min_minor):
+                line_no = body[:m.start()].count("\n") + 1
+                error(f"{rel}:{line_no} 声明 Python {got}+ ，但 pyproject.toml "
+                      f"requires-python 要求 >={min_ver}（用户按文档装会失败）")
+
+
+def check_future_annotations() -> None:
+    """用 `X | None` 注解的文件必须有 `from __future__ import annotations`。
+
+    真实事故：scripts/test_cross_model_handoff.py 用 `str | None` 注解但缺 future import，
+    在 Python 3.9 上 import 即 TypeError（注解在函数定义时求值）。pyproject 现在要求
+    >=3.11 所以不致命，但这类写法一旦出现在"以为最低 3.9"的代码里就是硬崩，
+    而本地 3.11+ 跑测试永远绿——静态守比踩坑便宜。
+    """
+    import ast as _ast
+    offenders = []
+    for base in ("scripts", "shared", "tests"):
+        directory = ROOT / base
+        if not directory.is_dir():
+            continue
+        for path in directory.rglob("*.py"):
+            try:
+                src = path.read_text(encoding="utf-8", errors="replace")
+                tree = _ast.parse(src)
+            except (OSError, SyntaxError):
+                continue
+            has_future = any(
+                isinstance(n, _ast.ImportFrom) and n.module == "__future__"
+                and any(a.name == "annotations" for a in n.names)
+                for n in tree.body)
+            if has_future:
+                continue
+            for n in _ast.walk(tree):
+                if (isinstance(n, _ast.BinOp) and isinstance(n.op, _ast.BitOr)
+                        and isinstance(n.right, _ast.Constant) and n.right.value is None):
+                    offenders.append(f"{path.relative_to(ROOT).as_posix()}:{n.lineno}")
+                    break
+    for where in offenders:
+        error(f"{where} 使用 `X | None` 注解但缺 `from __future__ import annotations`"
+              f"（Python < 3.10 import 即 TypeError）")
 
 
 def check_plugin_manifest() -> None:
@@ -683,6 +976,34 @@ def check_gates_registry() -> None:
             if allowed and not (allowed & producer_tokens):
                 error(f"门禁 {g['id']} 的 producer「{g.get('producer')}」不是节点 {node_id} 的合法审阅者"
                       f"（NODES 允许 {sorted(allowed)}）——登记表与节点定义漂移")
+    # 阈值必须真有人读：登记表声明了 thresholds 却没有任何代码引用 = 纸面阈值
+    # （改 registry 不生效、代码里的硬编码才是真实标准，两处事实源）。
+    #
+    # 例外：kind=review 且 producer 是**人或审阅 Agent 手工判据**的门禁（M1/T1/V1/W2），
+    # 其阈值是审阅清单里的量化判据（"约束≥3 条""dpi≥300"），由审阅 Agent 按 SKILL
+    # 逐条核对，不存在可读该字段的机器 producer。为不让这类阈值伪装成机器强制，
+    # 登记表须显式标 "enforced_by": "human-review"，lint 才放行；缺该标记即视为纸面。
+    human_enforced = "human-review"
+    runtime_src = "\n".join(
+        p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted((ROOT / "shared" / "state-engine").glob("*.py")))
+    scripts_src = "\n".join(
+        p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted((ROOT / "scripts").glob("*.py"))
+        if not p.name.startswith("test_"))
+    haystack = runtime_src + "\n" + scripts_src
+    for g in reg.get("gates", []):
+        thresholds = g.get("thresholds") or {}
+        if not thresholds:
+            continue
+        if g.get("enforced_by") == human_enforced:
+            continue
+        for key in thresholds:
+            if key not in haystack:
+                error(f"门禁 {g.get('id')} 的阈值 thresholds.{key} 无任何代码读取"
+                      f"（纸面阈值：改它不会改变行为）——请在 producer 侧读取，"
+                      f"或标 \"enforced_by\": \"human-review\"（由审阅 Agent 按 SKILL 核对），"
+                      f"或从 gates-registry.json 删除该未使用字段")
 
 
 def check_mcp_requirement_contract() -> None:
@@ -876,6 +1197,10 @@ def main() -> int:
     check_documented_commands_exist()
     check_dispatch_agent_names()
     check_isolation_readme_parity()
+    check_star_import_private_refs()
+    check_gate_id_references()
+    check_python_version_claims()
+    check_future_annotations()
     check_no_big_archives_tracked()
     check_naming_redlines()
     check_plugin_manifest()

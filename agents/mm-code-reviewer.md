@@ -2,7 +2,7 @@
 name: mm-code-reviewer
 description: 数学建模代码/算法专用审阅——代码五维评分（正确性/效率/可读性/鲁棒性/创新性）、硬上限与仲裁、代码-公式一致性核对、门禁 P2/T1 落盘。触发词：代码审阅, 算法审阅, code score, 代码评分, 迭代评分, P2门禁, 调优审阅.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Write, Edit, Bash
 disallowedTools: Agent
 maxTurns: 50
 ---

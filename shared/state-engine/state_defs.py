@@ -496,10 +496,26 @@ def verify_problem_lock(root, required=True):
     path = os.path.join(root, STATE_DIR, "problem_lock.json")
     if not os.path.exists(path):
         if required:
-            sys.exit(f"[state_utils] 缺少 {path}；请先阅读题目并创建 problem_lock.json")
+            sys.exit(
+                f"[state_utils] 缺少 {path}；请先锁定任务事实再开工。\n"
+                f"  数学建模轨（profile=modeling）：用 problem_guard.py create 锁定题目原文与"
+                f"目标/约束/前置条件/数据需求/评价指标五项。\n"
+                f"    python shared/state-engine/problem_guard.py create --project <项目> --source <题目原文> "
+                f"--objectives '[...]' --constraints '[...]' --preconditions '[...]' "
+                f"--data-requirements '[...]' --evaluation-metrics '[...]'\n"
+                f"  通用学术轨（profile=academic，期刊论文/文献综述/课程论文）：在 state/problem_lock.json 写 "
+                f'{{"status": "verified", "objectives": ["<研究目标/研究问题>"]}} 即可；\n'
+                f"  非建模任务不适用的节点可显式跳过："
+                f'python state/state_utils.py node-skip N2 --reason "<非建模任务不适用>"'
+            )
         return None
     lock = load_json(path)
-    required_fields = ("objectives", "constraints", "preconditions", "data_requirements", "evaluation_metrics")
+    profile = workflow_profile(root)
+    # 通用学术轨（期刊论文/文献综述/课程论文）没有"赛题原文"与赛题五项事实：
+    # 硬套 modeling 的五字段会让非建模任务永远无法 node-start（结构性阻塞）。
+    # academic 轨只要求研究目标，且 source_path 为可选（写了才校验漂移）。
+    required_fields = ("objectives",) if profile == "academic" else (
+        "objectives", "constraints", "preconditions", "data_requirements", "evaluation_metrics")
     missing = [key for key in required_fields if not isinstance(lock.get(key), list) or not lock[key]]
     source = lock.get("source_path", "")
     if source:
@@ -507,10 +523,44 @@ def verify_problem_lock(root, required=True):
         if not os.path.isfile(source):
             missing.append("source_path")
         elif lock.get("source_sha256") != sha256_of(source):
-            sys.exit("[state_utils] 题目原文 SHA-256 已变化；必须重新阅读题目并更新 problem_lock.json")
+            sys.exit("[state_utils] 任务原文 SHA-256 已变化；必须重新阅读原文并更新 problem_lock.json")
     if lock.get("status") != "verified" or missing:
-        sys.exit(f"[state_utils] 题目事实锁定未通过: status={lock.get('status')}, missing={missing}")
+        if profile == "academic":
+            fix_hint = (
+                "  修法（academic 轨）：把 state/problem_lock.json 的 status 改为 \"verified\" "
+                "并填 objectives（非空数组）——非建模任务不需要赛题五项事实。"
+            )
+        else:
+            fix_hint = (
+                "  修法：python shared/state-engine/problem_guard.py create --project <项目> "
+                "--source <题目原文> --objectives '[...]' --constraints '[...]' "
+                "--preconditions '[...]' --data-requirements '[...]' "
+                "--evaluation-metrics '[...]'，然后 problem_guard.py verify --project <项目>"
+            )
+        sys.exit(f"[state_utils] 任务事实锁定未通过（profile={profile}）: "
+                 f"status={lock.get('status')}, missing={missing}\n{fix_hint}")
     return lock
+
+
+# 工作流轨：决定事实锁定的必填字段集与哪些节点可标 not_applicable。
+WORKFLOW_PROFILES = ("modeling", "academic")
+
+
+def workflow_profile(root):
+    """当前项目的工作流轨（state.meta.workflow_profile）。
+
+    取值：
+      · modeling —— 数学建模竞赛全流程（默认；9 节点 + problem_lock 五项事实）
+      · academic —— 通用学术任务（期刊论文/文献综述/课程论文）：
+                    problem_lock 只要求研究目标；不适用的建模节点用 node-skip 标 not_applicable
+    旧项目没有该字段时按 modeling 处理（向后兼容，行为不变）。
+    """
+    try:
+        state = load_json(state_path(root), {}) or {}
+    except (OSError, ValueError):
+        return "modeling"
+    profile = str(((state.get("meta") or {}).get("workflow_profile")) or "modeling")
+    return profile if profile in WORKFLOW_PROFILES else "modeling"
 
 
 def require_git(root):
@@ -539,6 +589,23 @@ def _is_placeholder_row(line):
     return bool(cells) and all(c == "-" for c in cells)
 
 
+def require_single_line(value, label, max_len=500):
+    """断言值为单行文本（线性账本写入前的守卫）。
+
+    与 sanitize_table_cell 的分工：
+      · sanitize_table_cell —— Markdown **表格**单元格，替换而不拒绝（`|` 有害但语义可保留）；
+      · require_single_line —— **线性**账本（`- [ts] xxx` 一行一条），换行即伪造新条目，
+        属于不可接受的输入，直接拒绝比静默压平更诚实（调用方立刻知道参数错了）。
+    """
+    s = str(value if value is not None else "")
+    if "\n" in s or "\r" in s:
+        raise SystemExit(f"[state_utils] {label} 不得包含换行"
+                         f"（账本一行一条；多个条目请分多次调用）")
+    if len(s) > max_len:
+        raise SystemExit(f"[state_utils] {label} 过长（{len(s)} > {max_len}）")
+    return s
+
+
 def _find_section(lines, section_keyword):
     """返回 (小节标题行下标, 小节结束下标)"""
     for i, ln in enumerate(lines):
@@ -552,9 +619,33 @@ def _find_section(lines, section_keyword):
     return None, None
 
 
+def sanitize_table_cell(value, max_len=200):
+    """净化 Markdown 表格单元格：去换行/竖线/控制字符，防伪造表格行。
+
+    Markdown 账本（首页审阅记录/迭代记录/产物清单）是纯文本行式结构，用户可控字符串
+    （--summary/--agent/--evidence/--note）一旦带 \\n 就能再造一整行表格，伪造审阅结论
+    或门禁记录；带 `|` 则能把内容挤到相邻单元格。JSONL 账本走 json.dumps 转义无此问题，
+    但同一份数据在两个面上展示，必须在写入口统一收口。
+    """
+    s = str(value if value is not None else "")
+    # 换行/回车 → 空格；竖线 → 全角（保留可读性，不冒充分隔符）；其余控制字符剔除
+    s = s.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    s = s.replace("|", "｜")
+    s = "".join(ch for ch in s if ch == "\t" or ord(ch) >= 0x20)
+    s = " ".join(s.split())
+    if len(s) > max_len:
+        s = s[:max_len] + "…"
+    return s
+
+
 def append_table_row(md_path, section_keyword, row_text):
     """在 Markdown 文件指定小节（## 标题含 keyword）的表格末尾追加一行。"""
     if not os.path.exists(md_path):
+        return
+    # 行式账本完整性：调用方传进来的是整行时，拼装用的字段必须已净化。
+    # 这里兜底把行内换行压平——否则一条带 \\n 的记录会变成两行（第二行即伪造条目）。
+    row_text = " ".join(str(row_text).splitlines()).strip()
+    if not row_text:
         return
     with open(md_path, "r", encoding="utf-8") as f:
         lines = f.readlines()
@@ -892,4 +983,4 @@ def require_mcp_search_evidence(root, node, round_no=None, allow_flag=False):
         f"  或显式传 --allow-missing-mcp 豁免（仅离线/人工特批，须在交付说明中留痕）。"
     )
 
-__all__ = ["STATE_DIR", "STATE_FILE", "REGISTRY_FILE", "DASHBOARD_FILE", "CASES_INDEX", "SEARCH_SOURCES_FILE", "TODO_FILE", "NODES", "PROFILE_OF", "REVIEW_GATE", "SECONDARY_REVIEWER_GATE", "SECONDARY_REVIEWER_SKILLS", "DIMENSION_SPLIT", "DIMENSION_SPLIT_SKILLS", "expected_reviewers", "reviewer_required_skills", "UPSTREAM", "SEARCH_SOURCES", "now_iso", "load_json", "save_json_atomic", "save_text_atomic", "sha256_of", "state_path", "load_state", "load_registry", "expected_reviewer", "require_independent_reviewer", "require_review_skills", "skill_is_resolvable", "skill_basename", "normalized_skill_set", "_version_sort_key", "save_state", "node_homepage", "require_node", "verify_problem_lock", "require_git", "git", "git_current_branch", "git_last_commit", "_is_placeholder_row", "_find_section", "append_table_row", "upsert_row_by_first_cell", "update_homepage_meta", "rewrite_homepage_gates", "gate_rows_for", "REPORTS_DIR", "REPORTS_INDEX", "artifact_snapshot", "sha256_of_bytes", "MCP_MANDATORY_NODES", "MCP_CALLS_FILE", "DR_INTERVENTIONS_FILE", "mcp_search_evidence", "require_mcp_search_evidence", "require_data_lineage", "DATA_LINEAGE_FILE", "argparse", "hashlib", "json", "math", "os", "re", "shutil", "subprocess", "sys", "tempfile", "uuid", "datetime", "timezone"]
+__all__ = ["STATE_DIR", "STATE_FILE", "REGISTRY_FILE", "DASHBOARD_FILE", "CASES_INDEX", "SEARCH_SOURCES_FILE", "TODO_FILE", "NODES", "PROFILE_OF", "REVIEW_GATE", "SECONDARY_REVIEWER_GATE", "SECONDARY_REVIEWER_SKILLS", "DIMENSION_SPLIT", "DIMENSION_SPLIT_SKILLS", "WORKFLOW_PROFILES", "workflow_profile", "expected_reviewers", "reviewer_required_skills", "UPSTREAM", "SEARCH_SOURCES", "now_iso", "load_json", "save_json_atomic", "save_text_atomic", "sha256_of", "state_path", "load_state", "load_registry", "expected_reviewer", "require_independent_reviewer", "require_review_skills", "skill_is_resolvable", "skill_basename", "normalized_skill_set", "_version_sort_key", "save_state", "node_homepage", "require_node", "verify_problem_lock", "require_git", "git", "git_current_branch", "git_last_commit", "_is_placeholder_row", "_find_section", "append_table_row", "upsert_row_by_first_cell", "sanitize_table_cell", "require_single_line", "update_homepage_meta", "rewrite_homepage_gates", "gate_rows_for", "REPORTS_DIR", "REPORTS_INDEX", "artifact_snapshot", "sha256_of_bytes", "MCP_MANDATORY_NODES", "MCP_CALLS_FILE", "DR_INTERVENTIONS_FILE", "mcp_search_evidence", "require_mcp_search_evidence", "require_data_lineage", "DATA_LINEAGE_FILE", "argparse", "hashlib", "json", "math", "os", "re", "shutil", "subprocess", "sys", "tempfile", "uuid", "datetime", "timezone"]

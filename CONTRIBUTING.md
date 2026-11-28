@@ -2,7 +2,7 @@
 
 ## 环境要求
 
-- Python 3.9+（CI 覆盖 3.9 / 3.11 / 3.13）
+- Python 3.11+（CI 覆盖 3.11 / 3.12 / 3.13；以 `pyproject.toml` 的 `requires-python` 为准）
 - 纯标准库运行，无第三方运行依赖（可选：`pip install -e .[dev]` 获得 pytest）
 
 ## 推送与 CI 权限（重要）

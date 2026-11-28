@@ -70,15 +70,16 @@ metadata:
 | N3 模型搭建 | Context7 + 论文搜索 | 模型选型、算法架构设计 |
 | N4 代码开发（迭代环） | Context7 + GitHub | 代码编写、性能优化、提速降载 |
 | N5 模型调优 | GitHub + Tavily/tokenhub | 实验仿真、结果校验、稳健性优化 |
+| N6 图表（绘图前） | 论文搜索 + Tavily/WebSearch（必要时 Context7） | 同类学术图表方案检索，方案定型后才绘图 |
 | N7 论文撰写 | 论文搜索 | 参考文献整理、国标归档、文献补全 |
 
 **强制输出约束**：核心节点每次 MCP 检索结果按 `mcp/knowledge-card.template.md` 沉淀知识卡片（落 `state/reports/mcp-cards/`），调用留痕写 `state/reports/mcp-calls.jsonl`；文献按 `mcp/reference-ledger.template.md` 归入 GB/T 7714 台账（落 `state/reports/references-ledger.md`）。N8 评审按 `mcp/validation-checkpoints.md` 终检：无必调记录/无卡片/台账不完整 → 不通过。
 
 
 
-### 🔴 全系统调用地图（完整流程 = 全部 24 Agent + 34 Skill 都被调用）
+### 🔴 全系统调用地图（完整流程覆盖全部组件；数量口径以 `scripts/lint_contracts.py` 的 `EXPECTED_COUNTS` 为唯一事实源）
 
-| 工作流 | 调用的 Agent（21） | 加载/引用的 Skill（23） |
+| 工作流 | 调用的 Agent（共 21，见 `EXPECTED_COUNTS["agents"]`） | 加载/引用的 Skill（共 25，见 `EXPECTED_COUNTS["skills"]`） |
 |---|---|---|
 | 数学建模 Phase 0-8 | selector, dataprep, modeler, coder, tuner, visualization, writing, reviewer, mm-code-reviewer, mm-viz-reviewer, mm-figure-table-benchmarker, humanize | mathematical-modeling, mm-iteration-engine, mm-algorithm-dev, mm-data-preprocessing, mm-model-library, mm-model-tuning, mm-problem-analysis, mm-self-review, mm-visualization, mm-latex-writing, figure-table-benchmark, sync-and-compatibility, code-review, humanizer, academic-humanize, metrics-analysis, latex-guard |
 | 学术论文（academic-paper） | design, writing, visualization, typesetting, polish, audit, literature, humanize, latex_linter | 外部 `academic-research-skills:academic-paper / academic-paper-reviewer / academic-pipeline`；本插件原生：academic-humanize, humanizer, metrics-analysis, latex-guard, figure-table-benchmark |
@@ -88,7 +89,7 @@ metadata:
 | 通用开发（coder 通用模式等） | coder（及其他通用开发子任务） | code-philosophy, code-review, problem-solving, frontend-philosophy |
 | 编排与路由 | （主 Agent 自身） | academic-orchestration, mm-skill-router |
 
-> **组件口径（2.0.0）**：21 个 Agent / 23 个 Skill / 7 个命令，以 `scripts/lint_contracts.py` 的 `EXPECTED_COUNTS` 为准。
+> **组件口径（2.0.0）**：Agent / Skill / 命令数量以 `scripts/lint_contracts.py` 的 `EXPECTED_COUNTS` 为唯一事实源（改数量前先改目录再同步该常量）；本文件不另行写死数字。
 >
 > 🔴 **已删除的第三方副本不再出现在任何"必读 skill"里**：`xlsx / frontend-design / theme-factory / test-driven-development / systematic-debugging / receiving-code-review / subagent-driven-development / drawio-skill / make-pdf / investigate` 已在 2.0.0 物理删除。需要时由 `mm-skill-router` **运行时扫描本机已装 skill** 自动匹配（如本机装了 `spreadsheets:xlsx` 就会命中）；未装则该能力记为 `unresolved` 并如实报告，**不得写死 skill 名、不得假装可用**。
 >
@@ -97,7 +98,7 @@ metadata:
 ### 🔴 职责边界矩阵（任务-职能匹配：每个 Agent 负责什么 / 不负责什么 / 交接给谁）
 
 **派发铁律**：任务内容与 Agent 职责不匹配时必须纠正——绝不把"写论文"派给 coder、把"实现算法"派给 writing、把"评分代码"派给 reviewer、把"去AI化"派给 polish；发现任务与职能不符 → 按下表转派正确 Agent。
-**类型澄清（防 "Skill not found"）**：`coder / reviewer / writing / latex_linter / mm-viz-reviewer / selector / modeler / tuner / visualization / humanize` 等 24 个均为**子代理（subagent）**，只能通过 Agent 工具以 `subagent_type="<name>"` 派发；`skill()` 只能加载 `skills/` 下的 34 个 Skill（mm-algorithm-dev、mm-latex-writing、mm-iteration-engine、humanizer 等）。把子代理名传给 Skill 工具必然 "Skill not found"。
+**类型澄清（防 "Skill not found"）**：`coder / reviewer / writing / latex_linter / mm-viz-reviewer / selector / modeler / tuner / visualization / humanize` 等全部子代理都只能通过 Agent 工具以 `subagent_type="<name>"` 派发（Agent 清单与数量以 `agents/` 目录和 `EXPECTED_COUNTS["agents"]` 为准）；`skill()` 只能加载 `skills/` 下的原生 Skill（mm-algorithm-dev、mm-latex-writing、mm-iteration-engine、humanizer 等，数量以 `skills/` 目录和 `EXPECTED_COUNTS["skills"]` 为准）。把子代理名传给 Skill 工具必然 "Skill not found"。
 
 | Agent | 负责（任务范围） | 不负责（边界） | 交接给 |
 |---|---|---|---|
@@ -111,7 +112,7 @@ metadata:
 | writing | N7 论文撰写（10 节/数据一致性/逐章节） | 不实现代码（coder）、不生成图表（visualization）、不排版（typesetting） | reviewer, humanize |
 | reviewer | N7/N8 论文评审 + N1-N3 节点审阅 + 通用代码审查 | 不评分竞赛代码（mm-code-reviewer）、不写代码（coder）、不做润色修改（polish）、不做AI化改写（humanize） | 执行 Agent（返修） |
 | mm-code-reviewer | N4/N5 五维评分（正确性/效率/可读性/鲁棒性/创新性） | 不评审论文（reviewer）、不改业务代码（coder 修） | coder, tuner |
-| mm-viz-reviewer | N6 图表 5 个前置门禁 + 20 项编号质量核对（编号/分辨率/数据同源/图-文-数据一致/工程化） | 不生成图表（visualization 重画）、不评审论文（reviewer） | visualization |
+| mm-viz-reviewer | N6 图表 V1（前置门禁 + 编号质量核对：编号/分辨率/数据同源/图-文-数据一致/工程化，项数见 `gates-registry.json`） | 不生成图表（visualization 重画）、不评审论文（reviewer） | visualization |
 | humanize | 去 AI 化（AI-ness 检测/改写清单/专项报告） | 不做语言润色（polish）、不评分（reviewer）、不改数据与图表 | writing, reviewer |
 | polish | 学术润色（术语统一/语句精炼/审稿回应） | 不检测 AI 痕迹（humanize）、不评分（reviewer）、不排版（typesetting） | writing |
 | execute | 统计脚本执行（跑出数字/原始结果） | 不写业务代码（coder）、不解释结果（analyze） | analyze |
@@ -270,7 +271,7 @@ python scripts/skill_context.py --name code-review --resolve-only
 | 4 | 算法代码开发（迭代环） | coder | Code/（output 唯一输出口） | mm-code-reviewer | P2+A1+H2 通过、迭代评分达 termination 决策 |
 | 5 | 迭代调优 | tuner | ModelDocs/sensitivity+error+validation | mm-code-reviewer | T1 通过 |
 | 6 | 可视化 | visualization | ResultFigures/ 精选 + figure-list.md | mm-viz-reviewer | V1 通过 |
-| 7 | 论文撰写（迭代环） | writing | ReportPaper/LaTeX/ | reviewer（论文评审，**含去AI化检测**） | W1+A2+W2+H3 通过、评分达 termination 决策 |
+| 7 | 论文撰写（迭代环） | writing | ReportPaper/LaTeX/ | reviewer（论文评审，**含去AI化检测**）+ mm-figure-table-benchmarker（B1） | W1+A2+W2+H3+B1 通过、评分达 termination 决策 |
 | 8 | 自检评审 | reviewer | N8 审阅记录 + SubmissionPackage/参赛提交清单.md | 终稿评审报告 + **humanize 去AI化专项** | A3 通过 |
 
 **Phase 0 — 项目初始化（自己完成）**
@@ -343,7 +344,7 @@ python scripts/skill_context.py --name code-review --resolve-only
 - Checkpoint：图表编号连续（图1、图2...）
 - Checkpoint：中文字体无乱码
 - Checkpoint：分辨率≥300dpi
-- Checkpoint：每图有标题+坐标轴+图例
+- Checkpoint：每图有坐标轴标签（含单位）+ 图例；图题/图注写论文正文不画进图片（规范见 `mm-visualization` 铁律节）
 - 执行完成后派发 **mm-viz-reviewer** 审阅（V1 门禁）
 - 不通过 → 返回 visualization 修订
 
@@ -358,7 +359,7 @@ python scripts/skill_context.py --name code-review --resolve-only
 - 每个内容 scope 修订后重新派 `reviewer` 复审，逐条关闭 feedback（≤2 次）；所有内容 scope PASS 后，才进入排版阶段。
 - **排版修订阶段串行**：派 `typesetting` 处理图题、表注、浮动位置、章节顺序和间距；不得改数学论点、算法结论或数据。排版后必须重新编译。
 - 编译通过后，派 `latex_linter` 做全局/分片格式复核，同时派 `reviewer` 做反向内容复核；最后由 reviewer 做一次 join review，检查全文章节顺序、编号、交叉引用、术语、摘要、参考文献和跨章节逻辑。
-- 仅当所有 scope、join review、latex_linter、编译和 W1/A2/W2 门禁通过后，才执行
+- 仅当所有 scope、join review、latex_linter、编译和 W1/W2 门禁通过后，才执行
   `python state/state_utils.py scope-promote N7 --round <n>` 提升父节点
   （`scope-promote` 会逐个验证 scope 已通过，任一未过则拒绝提升），再 `round-score` → `round-decide`；单个 scope 完成不得把 N7 父节点标记 completed。
 - scope 空返回或缺少 artifact/检查结果时标记 `EMPTY_RETURN`，只自动重试一次；第二次仍空立即 `BLOCKED/ESCALATE`，不得无限等待或主对话内联代做。
@@ -417,7 +418,7 @@ python scripts/skill_context.py --name code-review --resolve-only
 **Phase 3 — 可视化（→ visualization）**
 - 委托 visualization 生成图表
 - 提供需要可视化的数据和方法描述
-- Checkpoint：每张图有标题+编号、坐标轴标注、图例
+- Checkpoint：每张图有编号（编号在论文 caption 侧，不在图内）、坐标轴标注、图例
 - Checkpoint：引用格式与正文一致（如 "如图 1 所示"）
 - Checkpoint：图片分辨率达到出版要求（≥300dpi）
 - 不通过 → 返回修订图表
@@ -483,7 +484,7 @@ python scripts/skill_context.py --name code-review --resolve-only
 - Checkpoint：APA 7.0 引用格式、所有声明有引用支撑
 - Checkpoint：报告覆盖 Phase 0 定义的所有研究问题
 
-> 🔴 **统一规格（SSOT）**：9 阶段协作闭环、Deep Research 嵌入点、迭代环融合方案的全部口径见 **`docs/optimization/agent-collaboration-loop.md`**；本文件与主控 SKILL / 迭代引擎 SKILL 均引用之，不复制二次口径。
+> 🔴 **统一规格（SSOT）**：9 阶段协作闭环、Deep Research 嵌入点、迭代环融合方案的**现行口径以 `mm-iteration-engine` §5/§7 为唯一事实源**；历史设计说明归档在 `docs/archive/v1.x-optimization/agent-collaboration-loop.md`（只作设计来源，不作执行依据）。本文件只写编排执行口径，不复制第二套规则。
 
 ### 3.1 Deep Research 链（数学建模每轮介入链，DR 链 = research_architect→literature→researcher→synthesis→report_compiler）
 
@@ -1007,8 +1008,8 @@ Phase 6: task(audit) → 终审全部通过
 | 11 | 执行过程中必须 node-log 记录小步骤、todo 动态更新、完成即 node-finish | 进度不可见、状态滞后 |
 | 12 | 🔴 全流程必须覆盖全部专业 Agent 与 Skill：8 执行（selector/dataprep/modeler/coder/tuner/visualization/writing/reviewer）+ 2 专用审阅（mm-code-reviewer/mm-viz-reviewer）+ humanize 去AI化；N8 终审前必须过 humanize 专项 | 漏用 Agent/Skill = 流程不完整（flow-coverage 可查） |
 | 13 | 🔴 建模任务开工前必须过 Checkpoint 0 MCP 门禁（扫描→筛选→内嵌→自检→放行），MCP_BLOCKED 禁止开工 | 跳过 MCP 门禁 = 无外部依据开工（mcp_boot_check 拦截） |
-| 14 | 🔴 核心节点（N1/N3/N4/N5/N7）必须调用对应 MCP 并沉淀知识卡片 + GB/T 7714 台账，禁止纯内生输出 | 无 MCP 依据的核心产物 = 内造/无效（N8 终检拦截） |
-| 15 | 🔴 子代理/技能调用失败（Skill not found / Agent 派发失败）时，**禁止主对话下场内联代做**：先核对目标类型（子代理 → Agent 工具派发；Skill → 仅 skills/ 34 个），纠正调用方式后重试；连续 2 次失败 → [ESCALATE]。绝不因调用失败而自己直接改产物 | 调用失败后自己改 = 内联代做（执行-审阅分离被打破、绕过专业分工），与 9.0 事故同类 |
+| 14 | 🔴 核心节点（N1/N3/N4/N5/N6/N7）必须调用对应 MCP 并沉淀知识卡片 + GB/T 7714 台账，禁止纯内生输出 | 无 MCP 依据的核心产物 = 内造/无效（N8 终检拦截） |
+| 15 | 🔴 子代理/技能调用失败（Skill not found / Agent 派发失败）时，**禁止主对话下场内联代做**：先核对目标类型（子代理 → Agent 工具派发；Skill → 仅 `skills/` 下的原生 Skill，清单见 `EXPECTED_COUNTS`），纠正调用方式后重试；连续 2 次失败 → [ESCALATE]。绝不因调用失败而自己直接改产物 | 调用失败后自己改 = 内联代做（执行-审阅分离被打破、绕过专业分工），与 9.0 事故同类 |
 
 ## Phase Boundary
 

@@ -112,7 +112,7 @@ ReportPaper/LaTeX/sections/*.tex   \begin{table} / \includegraphics 的实际用
 
 | 角色 | 负责 |
 |---|---|
-| `mm-viz-reviewer` | 格式规范、数据同源、图-文-数据三方一致（V1 门禁的 20 项） |
+| `mm-viz-reviewer` | 格式规范、数据同源、图-文-数据三方一致（V1 门禁的编号质量核对表，项数见 `shared/contracts/gates-registry.json`） |
 | `mm-figure-table-benchmarker` | 本 skill 的对标方法与矩阵产出（完备性/学术性判定） |
 | `reviewer` | 论文层内容与证据审阅（N7/N8） |
 
@@ -120,17 +120,23 @@ ReportPaper/LaTeX/sections/*.tex   \begin{table} / \includegraphics 的实际用
 
 ## 五、学术表格构建规范（table.build）
 
-对标判定"该有哪些列"之后，落地时的构建规范如下。格式细则以 `skills/latex-guard/SKILL.md`
-与 `shared/contracts/latex_quality_rules.md` 为准，本节只列表格特有的硬要求。
+对标判定"该有哪些列"之后，落地时的构建规范如下。**格式细则不在本节定义**（避免三处各写一套）：
 
-### 5.1 结构
+| 文档类型 | 格式规范所有者（唯一事实源） |
+|---|---|
+| 数学建模竞赛论文（CUMCM） | `skills/mm-latex-writing/SKILL.md`（三线表/表注位置/表题在上/字号统一/浮动参数） |
+| 学位论文 / 一般中文学位模板 | `skills/latex-guard/SKILL.md` + `shared/contracts/latex_quality_rules.md` |
+
+本节只列**表格特有的完备性硬要求**（列该有哪些、单位放哪、空值怎么标），这些是对标产物 `our_spec.columns` 的直接依据。
+
+### 5.1 结构（摘要指针，细则按上表赴所有者）
 
 | 要求 | 说明 |
 |---|---|
-| 三线表 | 只用 `\toprule` / `\midrule` / `\bottomrule`（`booktabs`），禁竖线与全框线 |
-| 表题在上 | `\caption` 必须放在 `tabular` **之前**；表注在 `tabular` **之后** |
-| 表注格式 | 以 `注：` 开头，`\footnotesize`，左对齐；写单位、缩写、显著性标记、口径说明 |
-| 浮动位置 | `[hbt!]`；大表用 `longtable`/`tabularx` 拆分，避免 `Float too large for page` |
+| 三线表 | 只用 `\toprule` / `\midrule` / `\bottomrule`（`booktabs`），禁竖线与全框线（细则见所有者） |
+| 表题在上 | `\caption` 必须放在 `tabular` **之前**；表注在 `tabular` **之后**（细则见所有者） |
+| 表注格式 | 以 `注：` 开头、`\footnotesize`、左对齐（细则见所有者） |
+| 浮动位置 | 按所有者规定（竞赛论文 `[htbp]`；学位论文 `[hbt!]`），大表用 `longtable`/`tabularx` 拆分，避免 `Float too large for page` |
 | 字号 | 表格内可与正文不同，但**全文表格字号一致**；表注不得与正文同字号 |
 
 ### 5.2 列设计（与对标直接相关）

@@ -292,8 +292,35 @@ def validate_result(root, result, expected_node=None, expected_run=None):
     # 审计 B-1：文档要求「回收时校验 read_skills 覆盖 must_load」，但此前没有任何机器校验。
     # 这里补上：result 若声明了 read_skills，就必须覆盖 state/skill-routing/<node>.json 的 must_load；
     # 未声明 read_skills 时按"未声明"记入 warnings（不静默视为通过，由 result-ingest 汇总暴露）。
-    result["skill_coverage"] = _check_read_skills(root, node, result.get("read_skills"))
+    #
+    # 字段名兼容：`spec/result.schema.json` 定义的是 `skills_read`，而 round-score 与
+    # agent 文档写 `read_skills`——两套并存，只认一个会让另一侧恒判"未声明"（契约空转）。
+    # 两个键都读，优先 spec 名，缺则回退；两者给出时以并集为准（少报比漏报好）。
+    declared = _declared_skills(result)
+    result["skill_coverage"] = _check_read_skills(root, node, declared)
     return result
+
+
+def _declared_skills(result):
+    """从 result 中取出已读 skill 声明（兼容 spec 的 skills_read 与文档的 read_skills）。"""
+    if not isinstance(result, dict):
+        return None
+    values = []
+    for key in ("skills_read", "read_skills"):
+        raw = result.get(key)
+        if isinstance(raw, list):
+            values.extend(str(s).strip() for s in raw if str(s).strip())
+        elif isinstance(raw, str) and raw.strip():
+            values.extend(s.strip() for s in raw.split(",") if s.strip())
+    if not values and not any(k in result for k in ("skills_read", "read_skills")):
+        return None
+    # 去重且保序
+    seen, out = set(), []
+    for s in values:
+        if s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
 
 
 def _check_read_skills(root, node, read_skills):
@@ -436,13 +463,18 @@ def cmd_result_ingest(args):
 # ---------------------------------------------------------------- 项目接手审计与修复（project-audit / project-repair）
 
 def audit_problem_lock(root, source=None):
-    """只读检查题目事实锁定；不抛异常，返回报告 dict。source 可覆盖锁内 source_path 用于比对。"""
+    """只读检查任务事实锁定；不抛异常，返回报告 dict。source 可覆盖锁内 source_path 用于比对。"""
     path = os.path.join(root, STATE_DIR, "problem_lock.json")
     if not os.path.exists(path):
         return {"exists": False, "status": "missing", "drift": True,
                 "detail": "未创建 problem_lock.json；接手已有项目必须先阅读题目并锁定事实（problem_guard.py create）"}
     lock = load_json(path)
-    required_fields = ("objectives", "constraints", "preconditions", "data_requirements", "evaluation_metrics")
+    # 与 state_defs.verify_problem_lock 同口径：academic 轨只要求研究目标，
+    # 否则非建模项目每次 audit 都报"事实字段缺失"四项假警。
+    profile = workflow_profile(root)
+    required_fields = (("objectives",) if profile == "academic" else
+                       ("objectives", "constraints", "preconditions",
+                        "data_requirements", "evaluation_metrics"))
     missing = [key for key in required_fields if not isinstance(lock.get(key), list) or not lock[key]]
     drift = lock.get("status") != "verified" or bool(missing)
     detail = []
@@ -452,14 +484,14 @@ def audit_problem_lock(root, source=None):
     if target:
         full = target if os.path.isabs(target) else os.path.join(root, target)
         if not os.path.isfile(full):
-            detail.append(f"题目原文不存在: {full}")
+            detail.append(f"任务原文不存在: {full}")
             drift = True
         elif lock.get("source_sha256") and sha256_of(full) != lock.get("source_sha256"):
-            detail.append("题目原文 SHA-256 与锁定值不一致（题目已修改，需重新锁定）")
+            detail.append("任务原文 SHA-256 与锁定值不一致（原文已修改，需重新锁定）")
             drift = True
     if lock.get("status") != "verified":
         detail.append(f"锁定状态为 {lock.get('status')}，需要 verified")
-    return {"exists": True, "status": lock.get("status"), "drift": drift,
+    return {"exists": True, "status": lock.get("status"), "profile": profile, "drift": drift,
             "missing": missing, "detail": "; ".join(detail) or "通过"}
 
 
@@ -501,15 +533,72 @@ def check_state_artifact_drift(root):
     for nid, info in NODES.items():
         status = state["nodes"][nid].get("status", "pending")
         paths = [p.strip() for p in info.get("artifact", "").split(",") if p.strip()]
+        # not_applicable（node-skip 显式跳过）：既不算产物漂移，也不算未登记——
+        # 否则非建模学术任务的项目每次 audit 都报一堆"存在产物但状态 pending"假警。
+        if status == "not_applicable":
+            continue
         if status == "completed":
             for p in paths:
                 if not os.path.exists(os.path.join(root, p)):
                     drift.append(f"节点 {nid} 状态为 completed 但产物 {p} 缺失（级联失效）")
         elif status == "pending":
-            existing = [p for p in paths if os.path.exists(os.path.join(root, p))]
+            # 只看"脚手架之外"的真实产出：init 会预建所有节点目录并写入模板文件
+            # （README-项目总说明.md、ProblemInfo/TeamInfo.txt、ReportPaper/LaTeX/main.tex ...），
+            # 用 os.path.exists 或"非空"判定都会让每个 pending 节点恒报假警。
+            # 真判据是：出现了 SCAFFOLD_FILES 之外的实质文件。
+            existing = [p for p in paths if _has_real_content(os.path.join(root, p), root)]
             if existing:
                 unregistered.append(f"节点 {nid} 存在产物 {', '.join(existing)} 但状态为 pending（未登记）")
     return {"drift": drift, "unregistered": unregistered}
+
+
+def _has_real_content(path, root=None, *, min_bytes=1):
+    """目录/文件是否含脚手架之外的实质内容。
+
+    init 脚手架会预建全部节点目录并写入模板（见 orchestrator_runtime.SCAFFOLD_FILES），
+    因此"路径存在"或"文件非空"都不能证明执行者真的产出了东西。这里只认
+    不在占位清单里的文件——它才代表用户的真实产出。
+    """
+    if not os.path.exists(path):
+        return False
+    # state/ 是工作流账本目录（init 即写满），被 N0 的 artifact 声明包含，永远"有内容"。
+    norm = os.path.abspath(path).replace("\\", "/").rstrip("/")
+    state_abs = os.path.abspath(os.path.join(root, STATE_DIR)).replace("\\", "/").rstrip("/") if root else None
+    if state_abs and (norm == state_abs or norm.startswith(state_abs + "/")):
+        return False
+    try:
+        from orchestrator_runtime import SCAFFOLD_FILES
+    except ImportError:
+        SCAFFOLD_FILES = set()
+    if os.path.isfile(path):
+        try:
+            if os.path.getsize(path) < min_bytes:
+                return False
+        except OSError:
+            return False
+        if root:
+            rel = os.path.relpath(path, root).replace("\\", "/")
+            return rel not in SCAFFOLD_FILES
+        return True
+    if not os.path.isdir(path):
+        return False
+    for dirpath, dirnames, filenames in os.walk(path):
+        dirnames[:] = [d for d in dirnames if d not in {"__pycache__", ".git"}]
+        for fn in filenames:
+            if fn == ".gitkeep":
+                continue
+            full = os.path.join(dirpath, fn)
+            try:
+                if os.path.getsize(full) < min_bytes:
+                    continue
+            except OSError:
+                continue
+            if root:
+                rel = os.path.relpath(full, root).replace("\\", "/")
+                if rel in SCAFFOLD_FILES:
+                    continue
+            return True
+    return False
 
 
 def check_legacy_names(root):
@@ -800,10 +889,13 @@ def check_premature_progression(root):
         if nid == "N0":
             continue
         status = (nodes.get(nid) or {}).get("status", "pending")
-        if status == "pending":
+        if status in {"pending", "not_applicable"}:
             continue
         for up_node, up_name in UPSTREAM.get(nid, []):
             up_status = (nodes.get(up_node) or {}).get("status", "pending")
+            # 上游显式 not_applicable 视为已满足（与 state_guard.check_upstream 同口径）
+            if up_status == "not_applicable":
+                continue
             if up_status != "completed":
                 problems.append({"node": nid, "node_status": status, "upstream": up_node,
                                  "upstream_status": up_status,

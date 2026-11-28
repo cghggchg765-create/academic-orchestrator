@@ -508,11 +508,13 @@ def cmd_round_decide(args):
         **({"scope_id": scope_id, "scope_key": target_round.get("scope_key")} if scope_id else {}),
     })
 
+    from state_defs import sanitize_table_cell
+    fb = sanitize_table_cell(feedback or "-", 400)
     upsert_row_by_first_cell(node_homepage(root, node), "迭代记录", args.round,
-                             f"| {args.round} | {target_round.get('branch', '-')} | {total} | {action} | {feedback or '-'} |")
+                             f"| {args.round} | {target_round.get('branch', '-')} | {total} | {action} | {fb} |")
     version_path = os.path.join(root, "LogRecord", "version-update.md")
     if os.path.exists(version_path):
-        append_version_update(root, f"| {now_iso()} | {node} | {args.round} | {target_round.get('branch', '-')} | {total} | {action} | {feedback or '-'} |")
+        append_version_update(root, f"| {now_iso()} | {node} | {args.round} | {target_round.get('branch', '-')} | {total} | {action} | {fb} |")
     save_round_report(root, node, args.round, "decision", {
         "node": node, "round": args.round, "timestamp": now_iso(), "decided_by": "orchestrator",
         "action": action, "reason": reason, "feedback": feedback,

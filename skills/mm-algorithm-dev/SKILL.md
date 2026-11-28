@@ -115,8 +115,8 @@ Code/                            # 代码根（标准项目结构，由 state_ut
 ## Python 环境要求
 
 ### 推荐版本
-- Python 3.9 ~ 3.11（国赛机房常见版本）
-- 避免使用 3.12+ 新语法（兼容性风险）
+- 与仓库 `pyproject.toml` 一致：**Python ≥3.11**（`requires-python = ">=3.11"`）
+- 国赛机房若只有旧版本，需在 `Code/README-Code.md` 写明实际运行版本，并避免使用 3.12+ 新语法（兼容性风险）
 
 ### 🔴 虚拟环境（venv）铁律
 - **运行任何代码前必须创建并激活虚拟环境**，禁止直接使用系统 Python 全局环境：
@@ -157,7 +157,7 @@ Code/                            # 代码根（标准项目结构，由 state_ut
 
 ```txt
 # CUMCM 数学建模 - 依赖清单
-# Python 3.9+
+# Python >=3.11（与 pyproject requires-python 一致）
 
 # 基础计算
 numpy>=1.21.0
@@ -287,8 +287,8 @@ import numpy as np
 import pandas as pd
 import config
 from utils.data_io import load_data, save_output
-from problem_1.p1_solver import solve_problem_1
-from problem_1.p1_analysis import analyze_problem_1
+from problem_1.solver import solve_problem_1
+from problem_1.analysis import analyze_problem_1
 
 # 固定随机种子，确保可复现
 np.random.seed(config.RANDOM_SEED)
@@ -298,7 +298,7 @@ def main() -> None:
     """统一入口：按题号分题求解 + 输出到 output/。"""
     # 1. 数据加载与预处理（路径来自 config.py）
     df = load_data(os.path.join(config.DATA_DIR, "raw", "raw_data.csv"))
-    # ... 调用 problem_*/p*_preprocess ...
+    # ... 调用 problem_N/data.py 的数据装配 ...
 
     # 2. 模型构建与求解（每题独立模块）
     results_1 = solve_problem_1(df)
@@ -306,7 +306,7 @@ def main() -> None:
 
     # 3. 结果分析与可视化
     analyze_problem_1(results_1)
-    # ... visualization/vis_p* ...
+    # ... visualization/ 下的出图脚本 ...
 
     # 4. 输出落 Code/output/
     save_output(results_1, os.path.join(config.OUTPUT_DIR, "txt_result", "problem_1.txt"))

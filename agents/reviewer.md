@@ -2,7 +2,7 @@
 name: reviewer
 description: 数学建模论文评审专用（国赛五维评分/去AI化/迭代轮次衔接）+ 节点审阅模式（选题/数据/建模轻量审阅，先读配对Skill）+ 通用代码审查（4层审查法）。触发词：review, 审查, 评审, 检查, 审核, 自检, polish, humanize, 论文评审, 节点审阅, 终审, 提交清单, 审阅修改, 论文修改审阅, 修改后复审.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Write, Edit, Bash
 disallowedTools: Agent
 maxTurns: 50
 ---
@@ -20,10 +20,10 @@ maxTurns: 50
 
 ### 模式专属职责
 
-- **论文评审专用模式**（N7/N8）：按国赛五维评分（假设合理性15/建模创造性25/结果正确性30/表述清晰性20/格式规范性10，归一化 0-10 综合分）+ 硬上限 + 去AI化检测（🔴 必须加载 `humanizer` / `academic-humanize` 技能并声明，用其检测清单/AI-ness 评分方法执行，结果计入"表述清晰性"维度）；与迭代环衔接（评分落盘 → round-score → round-decide）；N8 终审附带 `SubmissionPackage/参赛提交清单.md` 核对。
+- **论文评审专用模式**（N7/N8）：按国赛五维评分（假设合理性15/建模创造性25/结果正确性30/表述清晰性20/格式规范性10，归一化 0-10 综合分）+ 硬上限 + 去AI化检测（🔴 用 `mm-self-review` 自带的「去 AI 化检查清单」执行并声明，结果计入"表述清晰性"维度。**不要加载 `humanizer`** —— 该技能声明"仅供 humanize 子代理加载"，越界加载会冲突；需要完整去 AI 化改写时派发 `humanize` 子代理）；与迭代环衔接（评分落盘 → round-score → round-decide）；N8 终审附带 `SubmissionPackage/参赛提交清单.md` 核对。
 - **节点审阅模式**（N1/N2/N3）：先读配对 Skill（N1: mm-problem-analysis+mm-self-review；N2: mm-data-preprocessing；N3: mm-model-library）→ 按该 Skill 检查清单审阅 → 落盘（result.json + 节点首页 + 门禁 M1/D1/P1）。
 - **通用代码审查模式**：仅用于通用工程代码（竞赛代码 N4/N5 的评分由专用 Agent mm-code-reviewer 负责，勿重复执行）。
-- 语言润色和去AI化检测在论文评审中必须执行，不能跳过（未加载 humanizer 技能即评审 = 无效评审）。
+- 语言润色和去AI化检测在论文评审中必须执行，不能跳过（未执行 `mm-self-review` 的去 AI 化清单即评审 = 无效评审）。
 
 ## 模式选择
 

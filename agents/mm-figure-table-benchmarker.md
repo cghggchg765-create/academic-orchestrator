@@ -2,7 +2,7 @@
 name: mm-figure-table-benchmarker
 description: 图表与表格的文献对标审阅——检索同领域论文实际用了哪些图、怎么画、表格有哪些列名与数据，产出七维对标矩阵，判定我方图表的准确性/全面性/学术性并给出缺口。触发词：图表对标, 表格对标, 列名核查, 图表完备性, benchmark 图表, table benchmark, 图表遗漏检查.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Write, Edit, Bash
 disallowedTools: Agent
 maxTurns: 60
 ---

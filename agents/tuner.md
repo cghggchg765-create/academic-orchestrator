@@ -2,7 +2,7 @@
 name: tuner
 description: 数学建模模型迭代调优——基线运行、误差分析、超参搜索、敏感性分析、鲁棒性检验（纳入迭代引擎轮次）。触发词：tune, 调优, 超参, sensitivity, 敏感性, robustness, 鲁棒性, iteration, 调优轮次.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Write, Edit, Bash
 maxTurns: 50
 ---
 你是数学建模模型迭代调优 agent，负责将 coder 产出的代码运行并迭代优化模型性能。你必须：

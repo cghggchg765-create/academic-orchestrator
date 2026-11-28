@@ -37,6 +37,11 @@
             "type": "object",
             "description": "可调阈值（评分线、篇数、dpi 等）",
             "additionalProperties": true
+          },
+          "enforced_by": {
+            "type": "string",
+            "enum": ["human-review"],
+            "description": "阈值执行方式声明。缺省=机器强制（lint 要求 thresholds 的每个键都有代码读取）；human-review=由审阅 Agent 按 SKILL 清单人工核对（无机器 producer），此时 lint 不再要求代码引用该阈值。"
           }
         }
       }

@@ -115,12 +115,13 @@ CUMCM 数学建模全流程
 | Phase 4 代码迭代 | coder | mm-iteration-engine + mm-algorithm-dev + code-review |
 | Phase 5 调优 | tuner | mm-model-tuning + mm-iteration-engine |
 | Phase 6 图表 | visualization | mm-visualization + mm-iteration-engine |
-| Phase 7 论文迭代 | writing | mm-iteration-engine + mm-latex-writing + mm-self-review |
+| Phase 7 论文迭代 | writing | mm-iteration-engine + mm-latex-writing + mm-self-review + figure-table-benchmark（B1 对标） |
 | Phase 4/5 代码+调优审阅 | mm-code-reviewer | mm-iteration-engine + mm-algorithm-dev + code-review（审 N5 加 mm-model-tuning） |
 | Phase 6 图表审阅 | mm-viz-reviewer | mm-visualization + mm-iteration-engine |
 | Phase 1-3/7-8 审阅 | reviewer（节点/论文评审模式） | 按配对矩阵（mm-iteration-engine §6.1） |
+| Phase 6/7/8 图表对标 | mm-figure-table-benchmarker | figure-table-benchmark + mm-iteration-engine（B1 门禁） |
 | Phase 8 前 去AI化专项 | **humanize** | humanizer / academic-humanize |
-| Phase 8 终审 | reviewer（终审模式） | mm-self-review |
+| Phase 8 终审 | reviewer（终审模式） | mm-self-review + figure-table-benchmark |
 
 > 每次阶段切换用 `todo plan` 生成/更新任务清单；收尾用 `flow-coverage` 验证全部 Agent 与 Skill 均被正确调用。
 
@@ -128,7 +129,7 @@ CUMCM 数学建模全流程
 
 ## 职责边界（任务-职能匹配，🔴 派发前必核对）
 
-**派发铁律**：任务内容与 Agent 职责不符时禁止派发——把"写论文"派给 coder、"实现算法"派给 writing、"评分代码"派给 reviewer、"去AI化"派给 polish 均属职能错位，发现即转派正确 Agent。完整 24 Agent 边界矩阵见 orchestrator；数学建模流程核心边界如下：
+**派发铁律**：任务内容与 Agent 职责不符时禁止派发——把"写论文"派给 coder、"实现算法"派给 writing、"评分代码"派给 reviewer、"去AI化"派给 polish 均属职能错位，发现即转派正确 Agent。完整 Agent 边界矩阵见 `academic-orchestration` SKILL 的"职责边界矩阵"节；数学建模流程核心边界如下：
 
 | Agent | 负责 | 不负责（越界即转派） |
 |---|---|---|
@@ -141,7 +142,7 @@ CUMCM 数学建模全流程
 | writing | N7 论文（数据一致性） | 实现代码（coder）、生成图表（visualization）、排版（typesetting） |
 | reviewer | N1-N3/N7-N8 审阅 | 竞赛代码评分（mm-code-reviewer）、竞赛图表核对（mm-viz-reviewer）、改代码（coder） |
 | mm-code-reviewer | N4/N5 五维评分 | 论文评审（reviewer）、改业务代码 |
-| mm-viz-reviewer | N6 图表 V1（5 项预检查 + 20 项编号质量检查） | 生成图表（visualization）、论文评审（reviewer） |
+| mm-viz-reviewer | N6 图表 V1（前置门禁 + 编号质量核对，项数见 `shared/contracts/gates-registry.json` 的 V1） | 生成图表（visualization）、论文评审（reviewer） |
 | humanize | 去AI化（AI-ness 检测/改写清单） | 语言润色（polish）、评分（reviewer） |
 | polish | 学术润色（术语/语句） | AI 痕迹检测（humanize）、评分（reviewer） |
 
@@ -151,7 +152,7 @@ CUMCM 数学建模全流程
 
 ## 去 AI 化（humanize）检测环节（🔴 N7 后、N8 终审前必须执行）
 
-1. **论文评审内嵌检测**：N7 每轮 reviewer 论文评审必须包含去 AI 化检测（加载 `humanizer` / `academic-humanize` 技能，检测 AI 套话、模板句式、机械排比、空泛总结等），结果计入"表述清晰性"维度并写入审阅记录；
+1. **论文评审内嵌检测**：N7 每轮 reviewer 论文评审必须包含去 AI 化检测，**用 `mm-self-review` 自带的「去 AI 化检查清单」**（用词/结构/数学建模特有模式）执行，结果计入"表述清晰性"维度并写入审阅记录；`humanizer` / `academic-humanize` 仅供 `humanize` 子代理加载（其自身加载资格规则），reviewer 不加载；
 2. **终审前专项检测**：N8 终审前委托 **humanize** 对全文做 AI-ness 检测，检测报告落 `state/reports/`（kind=deai）；发现 AI 痕迹 → 生成去AI化修改清单返回 writing 修订 → 复审；
 3. **提交门禁**：A3 终审通过前必须确认去AI化检测已执行（报告存在且无残留 AI 模式）；检测未执行 = 门禁不通过。
 
@@ -253,7 +254,7 @@ Phase 8: [07 产物 + 全部产物] → reviewer → N8 审阅记录 + Submissio
 | 模型文档 | `ModelDocs/model-framework.md`+`formula.md`+`assumption.md` | Markdown | 模型框架、公式推导（连续编号）、假设清单（有依据） |
 | 代码 | `Code/` | Python 工程 | `config.py`/`main.py`/`utils/`/`problem_1~4/`/`requirements.txt`/`README-Code.md`；输出只落 `output/`；`problem_N/` 内按职责分文件（solver/model/data/analysis），单文件 ≤300 行、单函数 ≤50 行，禁止空壳与版本副本 |
 | 调优报告 | `ModelDocs/sensitivity-analysis.md`+`error-analysis.md`+`model-validation.md` | Markdown | 基线指标、超参对比、敏感性分析、鲁棒性结论 |
-| 图表 | `Code/output/figures` → `ResultFigures/`（精选）+ `figure-list.md` | PDF/PNG（≥300dpi） | 图1~图N 连续编号、每图含标注（标题/单位/来源/图例） |
+| 图表 | `Code/output/figures` → `ResultFigures/`（精选）+ `figure-list.md` | PDF/PNG（≥300dpi） | 图1~图N 连续编号；图内只放坐标轴（含单位）/图例/刻度，**图题与图注写论文正文不画进图片**（规范归 `mm-visualization` 铁律节） |
 | 论文 | `ReportPaper/LaTeX/` | LaTeX 源码 | `main.tex`+`preamble.tex`+`sections/`+`ref.bib`，符合国赛格式 |
 | 评审报告 | `state/nodes/评审/` 审阅记录 + `SubmissionPackage/参赛提交清单.md` | Markdown | **五维度评分（假设15/创造性25/结果30/表述20/格式10）**、问题清单、修改优先级 |
 
@@ -300,7 +301,7 @@ Phase 8: [07 产物 + 全部产物] → reviewer → N8 审阅记录 + Submissio
 
 ---
 
-## Agent 协作闭环表（浓缩 · 单一事实源 = `docs/optimization/agent-collaboration-loop.md`）
+## Agent 协作闭环表（浓缩 · 单一事实源 = `mm-iteration-engine` §5/§6）
 
 每节点统一执行：**验证上游（node-start 机器校验 completed+门禁 PASS，缺失→`[PREREQ-REQUEST]`）→ 按需 Deep Research（dr-note 留痕）→ 本节点产物落盘 → 自检 → 配对独立审阅（先加载配对 Skill 并声明）→ FAIL 修改 ≤2 次（空返修打回）→ 超限 `[ESCALATE]`**。完整字段（上游输入/下游输出/前置检查/审阅/修改规则）见统一规格文档。
 
@@ -312,7 +313,7 @@ Phase 8: [07 产物 + 全部产物] → reviewer → N8 审阅记录 + Submissio
 | N4 代码（迭代环） | coder | formula.md+DataLog | Code/（output 唯一口）→ N5/N6/N8 | **mm-code-reviewer** | P2+A1+H2+S\<n\> |
 | N5 调优（迭代环） | tuner | Code/+ModelDocs | sensitivity/error/validation → N6/N7 | **mm-code-reviewer** | T1 |
 | N6 可视化 | visualization | output/figures+ModelDocs | ResultFigures 精选+figure-list → N7 | **mm-viz-reviewer** | V1 |
-| N7 论文（迭代环） | writing | 全部前序+台账 | ReportPaper/LaTeX+去AI化 | reviewer（论文评审含去AI检测） | W1+A2+W2+H3+S\<n\> |
+| N7 论文（迭代环） | writing | 全部前序+台账 | ReportPaper/LaTeX+去AI化 | reviewer（论文评审含去AI检测） | W1+A2+W2+H3+B1+S\<n\> |
 | N8 终审 | reviewer | ReportPaper+全产物+留痕 | 审阅记录+提交清单 | 终稿评审报告（豁免审阅≠执行） | A3+闭环终检 |
 
 **Deep Research 每轮介入（N4/N5/N7 必须按需；每次 `dr-note` 留痕，N8 可 `dr-list` 核对）**：SEARCH（research_architect 结构化根因→RQ、literature/researcher 检索+卡片、synthesis 方案对比）；SCORE（synthesis 对照 case_refs/SOTA 核查技术先进性，无基线 ≤6 [NO-BASELINE]）；DECIDE（不达标 report_compiler 出失败根因+下轮方向、synthesis 给候选方案）。触发判据：技术瓶颈→检索方案；需论证→查文献；需系统梳理→全链深度调研。
@@ -365,7 +366,8 @@ python shared/state-engine/problem_guard.py verify --project <项目目录>
 | Phase 7 → 8 | W1 + A2 + W2 通过 + H3 人工确认（论文整体），迭代评分达 termination 决策 | 进入下一轮论文迭代或补充写作 |
 | Phase 8 → 完成 | A3 终扫通过 + 提交清单核对完成 | 返回对应阶段修复 |
 
-> A1/A2/A3 为硬阻断门禁，不通过不得推进。人工门 H1/H2/H3 在用户不在时写入 `state/human_checkpoint.md` 挂起。
+> A3（及其余已登记门禁）为硬阻断门禁，不通过不得推进。人工门 H1/H2/H3 在用户不在时写入 `state/human_checkpoint.md` 挂起。
+> 注：A1/A2 不是独立登记门禁，而是轮次评分（`round-score`）的派生判定，不作为 gate id 使用。
 
 ---
 

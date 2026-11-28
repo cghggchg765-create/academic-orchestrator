@@ -7,8 +7,12 @@ description: 生成并驱动迭代节点（N4/N5/N7/N8）的全自动迭代序�
 
 ```bash
 python state/state_utils.py scope-plan <N4|N5|N7|N8> --round <n> --scope-kind adaptive --target <question_n|chapter_n|section_ref> --apply --dir <项目目录>
-python shared/state-engine/orchestrator_runtime.py --plan-iteration <N4|N5|N7|N8> --dir <项目目录> [--git]
+python state/orchestrator_runtime.py --plan-iteration <N4|N5|N7|N8> --dir <项目目录> [--git]
 ```
+
+> 第 2 条用**项目内**路径 `state/orchestrator_runtime.py`（init 已把它复制进项目）。
+> 仓库相对路径 `shared/state-engine/orchestrator_runtime.py` 只在插件仓库根目录下有效；
+> 在项目目录内执行会报 "can't open file"。两条命令都在项目目录内跑。
 
 scope 模式下遵循：只读审阅并行 → 内容/算法修订串行 → 反向复审 → 排版修订串行（N7）→ 重新构建 → linter/reviewer 复核 → join/promote。
 

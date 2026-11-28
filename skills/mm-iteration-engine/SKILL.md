@@ -12,12 +12,18 @@ metadata:
     - mm-self-review
     - mm-visualization
     - code-review
-    - deep-research
+    - figure-table-benchmark
+  # 外部插件能力（本仓库不持有副本，运行时由 mm-skill-router 匹配；未装则记 unresolved）
+  external_skills:
+    - academic-research-skills:deep-research
+  related_agents:
     - literature
     - researcher
+    - mm-code-reviewer
+    - mm-viz-reviewer
 ---
 
-【范围】竞赛项目的迭代评分与状态节点。普通项目的开发迭代用 test-driven-development / systematic-debugging / subagent-driven-development。
+【范围】竞赛项目的迭代评分与状态节点。普通项目的开发迭代请用本机已装的开发类 skill（经 `mm-skill-router` 运行时匹配；本机未装则按自身常规流程执行，不套用本竞技迭代环）。
 
 # 迭代引擎与外部状态统一节点（mm-iteration-engine）
 
@@ -71,7 +77,7 @@ MathModel_Contest/
 │   └── output/                 # 【唯一输出口】tables/ figures/ txt_result/ model_save/（runs 日志亦在此）
 ├── ResultFigures/          # 论文级统一图库（visualization 从 output 精选入库，去冗余）
 │   ├── schematic/ curve/ heatmap/ comparison/ + figure-list.md（编号/用途/对应论文章节）
-├── ReportPaper/            # LaTeX（main/preamble/config/ref.bib/sections/img/tables；PDF 仅为编译产物）
+├── ReportPaper/            # LaTeX（main/preamble/config/ref.bib/sections/tables；图片不存副本，直接相对引用 ../../ResultFigures/；PDF 仅为编译产物）
 ├── ModelDocs/              # model-framework.md + formula.md + assumption.md（modeler 产物）+ sensitivity/error/validation（tuner 产物）
 ├── SubmissionPackage/      # 论文.pdf + README-提交说明 + Appendix_附件 + 代码压缩包 + 参赛提交清单.md（reviewer 终审核对生成）
 ├── Material/               # 自有笔记：training_notes / contest_experience（第三方资料不放这里）
@@ -84,10 +90,10 @@ MathModel_Contest/
 
 关键规则：
 - **代码只写 `Code/output/`**（唯一输出口）；论文级图片由 visualization 去冗余精选到 `ResultFigures/` 并维护 `figure-list.md`。
-- `ReportPaper/LaTeX/img/` 用**相对路径引用** `../../ResultFigures/`（Windows 下不用软链接）。
+- 论文 LaTeX 里图片用**相对路径引用** `../../ResultFigures/<分类>/figN_xxx.pdf`（`ReportPaper/LaTeX/sections/` 相对 `ResultFigures/`；Windows 下不用软链接，也不在 `LaTeX/img/` 存副本）。
 - `BackupArchive/` 与 git 分工：git round 分支为主备份手段，该目录供人工兜底。
 - 初始化幂等：已初始化的项目再次 init 会被拒绝（`--force` 才重建，⚠ 清空全部状态）。
-- 🔴 **目录与文件命名规范**：项目根目录用项目名（如 `2026_CUMCM_Problem_A` / `MathModel_Contest`）；**禁止 `xxx-main` / `xxx-master` 后缀目录名**（GitHub zip 解压产物形态），禁止在项目内再嵌套同名子目录（init 会自动去除 `-main/-master` 后缀）；**项目名/目录名/文件名禁止纯数字**（如 `01`、`000`），文件一律语义命名（`fig1_results_comparison.png`、`main_round1.pdf`、`p1_solver.py`），禁止 `main_v000.pdf`、`000.png` 式纯数字版本命名（版本文件用 `main_roundN.pdf` / `main_final.pdf`）。
+- 🔴 **目录与文件命名规范**：项目根目录用项目名（如 `2026_CUMCM_Problem_A` / `MathModel_Contest`）；**禁止 `xxx-main` / `xxx-master` 后缀目录名**（GitHub zip 解压产物形态），禁止在项目内再嵌套同名子目录（init 会自动去除 `-main/-master` 后缀）；**项目名/目录名/文件名禁止纯数字**（如 `01`、`000`），文件一律语义命名（`fig1_results_comparison.png`、`main_round1.pdf`、`problem_1/solver.py`），禁止 `main_v000.pdf`、`000.png` 式纯数字版本命名（版本文件用 `main_roundN.pdf` / `main_final.pdf`）。**题号由 `problem_N/` 目录承担，文件名只表达职责**（`problem_1/solver.py`，不是 `p1_solver.py`；命名细则归 `mm-algorithm-dev` §"拆分的判断标准"）。
 - 🔴 **虚拟环境铁律**：运行任何代码前必须创建并激活虚拟环境（`python -m venv .venv` → Windows: `.venv\Scripts\activate` / Linux/macOS: `source .venv/bin/activate` → `pip install -r Code/requirements.txt`），禁止用系统全局 Python 直接运行。
 
 ## 2. 产物落点映射表（取代 01-08 平铺命名）
@@ -101,7 +107,7 @@ MathModel_Contest/
 | Phase 4 代码 | `Code/`（config/utils/problem_1~4，output 唯一输出口） | coder | **mm-code-reviewer** | P2 + A1 + H2 + S\<n\>-N4 |
 | Phase 5 调优 | `ModelDocs/sensitivity-analysis.md`+`error-analysis.md`+`model-validation.md` | tuner | **mm-code-reviewer** | T1 |
 | Phase 6 图表 | `Code/output/figures` → `ResultFigures/` 精选 + `figure-list.md` | visualization | **mm-viz-reviewer** | V1 |
-| Phase 7 论文 | `ReportPaper/LaTeX/`（+Word 转换） | writing | reviewer（论文评审） | W1 + A2 + W2 + H3 + S\<n\>-N7 |
+| Phase 7 论文 | `ReportPaper/LaTeX/`（+Word 转换） | writing | reviewer（论文评审） | W1 + A2 + W2 + H3 + B1 + S\<n\>-N7 |
 | Phase 8 评审 | `state/nodes/评审/` 审阅记录 + `SubmissionPackage/参赛提交清单.md` | reviewer | 终稿评审报告 | A3 |
 
 > N8 为终审节点：由 reviewer 执行并输出终稿评审报告 + 提交清单核对（A3），属"评审环节的执行者即评审方"的设计豁免，不适用"审阅≠执行"铁律（其余节点必须独立审阅）。
@@ -128,7 +134,7 @@ MathModel_Contest/
   "nodes": { "N0": {"name":"需求确认","status":"pending","homepage":"state/nodes/需求确认/dashboard.md","goal":""}, "..." },
   "gates": {
     "M1": {"status":"pending","agent":null,"timestamp":null,"result":null},
-    "D1": {}, "P1": {}, "P2": {}, "T1": {}, "V1": {},
+    "D1": {}, "P1": {}, "P2": {}, "T1": {}, "V1": {}, "B1": {},
     "W1": {}, "W2": {}, "A3": {},
     "H1": {"status":"pending","note":null}, "H2": {"status":"pending","note":null}, "H3": {"status":"pending","note":null}
   },
@@ -138,7 +144,7 @@ MathModel_Contest/
     "code":  { "pass": 7.0, "target": 8.0, "max_rounds": 5, "plateau": {"window": 2, "epsilon": 0.3}, "budget": {"deadline": null} },
     "paper": { "pass": 6.5, "target": 7.5, "max_rounds": 4, "plateau": {"window": 2, "epsilon": 0.3}, "budget": {"deadline": null} }
   },
-  "meta": { "created_at": "", "updated_at": "", "seq": 0, "skill_version": "1.1.0",
+  "meta": { "created_at": "", "updated_at": "", "seq": 0, "skill_version": "2.0.0",
             "platform_mode": "", "current_round": null, "current_stage": null, "state_git_sha": null }
 }
 ```
@@ -201,7 +207,7 @@ MathModel_Contest/
 
 ### 5.1 容错与降级协议（子代理失败自动重试 · 限流自适应降级 · H 门禁自动核查）
 
-**子代理失败自动重试**：任何子代理调用失败/超时/返回非零，不得直接放弃——先按指数退避自动重新调起（工具：`scripts/resilience.py::retry_with_backoff`，默认 3 次、1s→2s→4s）；重试仍失败 → 按失败类型分流：
+**子代理失败自动重试**：任何子代理调用失败/超时/返回非零，不得直接放弃——先按指数退避自动重新调起（实现：`shared/state-engine/resilience.py::retry_with_backoff`，init 时随 `state/` 复制进项目，可用 `state/resilience.py`；默认 3 次、1s→2s→4s）；重试仍失败 → 按失败类型分流：
 
 | 失败类型 | 处理 |
 |---|---|
@@ -209,7 +215,7 @@ MathModel_Contest/
 | 逻辑失败（审阅 FAIL、校验不过） | 走修复小循环（≤2 次）→ 仍失败 → `[ESCALATE]` 或写 `status=failed` 的 result 供 orchestrator 重派 |
 | 工具/环境缺失 | 如实写 `BLOCKED` + 原因 + 恢复建议，不伪装完成 |
 
-**高并发限流自适应降级**：批量任务（如多问求解、多参数搜索、并发检索）默认 `max_workers` 并发；检测到限流错误后自动降级阶梯：`并发 → 减半 → … → 串行`，每档失败项先按指数退避重试（工具：`scripts/resilience.py::adaptive_parallel`）。降级过程与最终档位如实记录（`on_degrade` 回调 → 写入迭代报告），不得静默吞掉限流。
+**高并发限流自适应降级**：批量任务（如多问求解、多参数搜索、并发检索）默认 `max_workers` 并发；检测到限流错误后自动降级阶梯：`并发 → 减半 → … → 串行`，每档失败项先按指数退避重试（实现：`shared/state-engine/resilience.py::adaptive_parallel`，项目内为 `state/resilience.py`）。降级过程与最终档位如实记录（`on_degrade` 回调 → 写入迭代报告），不得静默吞掉限流。
 
 **H 门禁自动核查（减少人工介入）**：H1/H2/H3 人工确认环节默认启用"自动核查先行"：
 
@@ -237,7 +243,7 @@ python state/state_utils.py review-loop <Nx> --dir .
 | N3 建模 | reviewer | 公式完整/假设有依据/模型对比≥2 | 引用 ModelDocs 产物 |
 | N4 代码 | **mm-code-reviewer** | 五维评分 + 硬上限 + 仲裁 | Code/output 运行证据 |
 | N5 调优 | **mm-code-reviewer** | 基线/超参≥3组/敏感性/鲁棒性≥2 | 调优报告 + 运行日志 |
-| N6 图表 | **mm-viz-reviewer** | 5 项前置门禁 + 20 项质量核对 + 图库去冗余 | 图文件 + figure-list |
+| N6 图表 | **mm-viz-reviewer** | 前置门禁（模型/数据已定、方案已检索定型、数据分类、图由实际输出绘制）+ 编号质量核对表 + 图库去冗余（判据与项数见 `shared/contracts/gates-registry.json` 的 V1） | 图文件 + figure-list |
 | N7 论文 | reviewer | 五维评分 + 主张↔证据映射 | LaTeX + 运行证据 |
 | N8 评审 | reviewer（终审） | 全维度反模式终扫 + 提交清单 | 全文核对 |
 
@@ -273,9 +279,9 @@ python state/state_utils.py review-loop <Nx> --dir .
 | N3 建模 | reviewer（节点审阅） | modeler | mm-model-library |
 | N4 代码 | mm-code-reviewer | coder | mm-iteration-engine + mm-algorithm-dev + code-review |
 | N5 调优 | mm-code-reviewer | tuner | mm-model-tuning + mm-iteration-engine |
-| N6 图表 | mm-viz-reviewer | visualization | mm-visualization + mm-iteration-engine |
-| N7 论文 | reviewer（论文评审，含去AI化检测） | writing | mm-iteration-engine + mm-latex-writing + mm-self-review |
-| N8 评审 | reviewer（终审） | reviewer（按终审问题返修） | mm-self-review |
+| N6 图表 | mm-viz-reviewer | visualization | mm-visualization + mm-iteration-engine + figure-table-benchmark |
+| N7 论文 | reviewer（论文评审，含去AI化检测） | writing | mm-iteration-engine + mm-latex-writing + mm-self-review + figure-table-benchmark |
+| N8 评审 | reviewer（终审） | reviewer（按终审问题返修） | mm-self-review + figure-table-benchmark |
 
 **禁止事项（违反即流程违规）**：
 1. 执行完**不审阅直接标完成**——audit 的 `unreviewed_completion` 会检测"completed 但门禁未过"；
@@ -310,8 +316,8 @@ python state/state_utils.py review-loop <Nx> --dir .
 | N4 代码/代码迭代 | coder | **mm-code-reviewer（专用）** | mm-iteration-engine + mm-algorithm-dev + code-review | P2 + A1 + H2 + S\<n\>-N4 |
 | N5 调优 | tuner | **mm-code-reviewer（专用）** | mm-model-tuning + mm-iteration-engine（审 N5 加读 mm-model-tuning） | T1 |
 | N6 图表 | visualization | **mm-viz-reviewer（专用）**；另有 mm-figure-table-benchmarker 出 B1 | mm-visualization + mm-iteration-engine + **figure-table-benchmark** | V1 + **B1** |
-| N7 论文/论文修改 | writing | reviewer（论文评审专用模式） | mm-iteration-engine + mm-latex-writing + mm-self-review | W1 + A2 + W2 + H3 + S\<n\>-N7 |
-| N8 评审 | reviewer | 终稿评审报告 + 提交清单核对（§2 豁免说明） | mm-self-review | A3 |
+| N7 论文/论文修改 | writing | reviewer（论文评审专用模式）；另有 mm-figure-table-benchmarker 出 B1 | mm-iteration-engine + mm-latex-writing + mm-self-review + **figure-table-benchmark** | W1 + A2 + W2 + H3 + B1 + S\<n\>-N7 |
+| N8 评审 | reviewer | 终稿评审报告 + 提交清单核对（§2 豁免说明）；另有 mm-figure-table-benchmarker 复检 B1 | mm-self-review + **figure-table-benchmark** | A3 + B1 |
 
 ### 6.2 调用路由注册表（总体调用机制）
 
@@ -340,7 +346,7 @@ python state/state_utils.py review-loop <Nx> --dir .
 2. 被调用 Agent 必须先加载/阅读其 `required_skills`，并在输出/审阅记录中**声明所读 Skill 与版本**。
 3. 审阅 Agent ≠ 执行 Agent（N8 终审为显式豁免）；专用审阅 Agent 只审不写业务文件（只写 `state/` 下的记录）。
 4. 门禁结果带签名：`{agent_id + 时间戳 + 检查摘要}`；不支持的平台如实记 `BLOCKED`，不得谎称独立验收通过。
-5. 🔴 **交叉审阅 = 独立 Agent 逐项核对执行 Agent 的产物**（审阅≠执行）：N7 论文由 reviewer 论文评审抽查**数据同源**（正文数字 vs `Code/output/tables/` 运行结果，结果正确性 30 分维度）；N4/N5 由 mm-code-reviewer 五维评分（效率维度核对实测耗时/GPU 正确性）；N6 由 mm-viz-reviewer 5 个前置门禁 + 20 项编号质量核对（含图-文-数据三方一致与数据同源抽查）。审阅 FAIL/BLOCKED 必须附 evidence，返修 ≤2 次（空返修打回），超限转 BLOCKED/ESCALATE。节点首页第 9 节固化该流程。
+5. 🔴 **交叉审阅 = 独立 Agent 逐项核对执行 Agent 的产物**（审阅≠执行）：N7 论文由 reviewer 论文评审抽查**数据同源**（正文数字 vs `Code/output/tables/` 运行结果，结果正确性 30 分维度）；N4/N5 由 mm-code-reviewer 五维评分（效率维度核对实测耗时/GPU 正确性）；N6 由 mm-viz-reviewer 执行 V1 前置门禁 + 编号质量核对表（项数以 `shared/contracts/gates-registry.json` 的 V1 `checklist_items` 为准，含图-文-数据三方一致与数据同源抽查）。审阅 FAIL/BLOCKED 必须附 evidence，返修 ≤2 次（空返修打回），超限转 BLOCKED/ESCALATE。节点首页第 9 节固化该流程。
 
 ### 6.3 门禁定义（借鉴 ref 08-stage-verification 并扩展）
 
@@ -352,7 +358,7 @@ python state/state_utils.py review-loop <Nx> --dir .
 | P2 | N4 后 | 代码可运行 + 输出可追溯 + 代码-公式一致 | node-review N4 PASS | 阻塞进 N5 |
 | A1 | N4 后 | 代码反模式扫描 0 个 High 命中 | **round-score N4 达标（total≥pass）自动 PASS** | ⛔ 硬阻断 |
 | T1 | N5 后 | 基线已跑/超参对比≥3 组/敏感性覆盖关键参数/鲁棒性≥2 方法 | node-review N5 PASS | 阻塞进 N6 |
-| V1 | N6 后 | 图号连续/中文无乱码/≥300dpi/每图有标注 | node-review N6 PASS | 阻塞进 N7 |
+| V1 | N6 后 | 图表规范核对（图号连续/中文无乱码/≥300dpi/图内无图注/数据同源等；逐项判据与项数见 `gates-registry.json` V1） | node-review N6 PASS | 阻塞进 N7 |
 | **B1** | **N6/N7/N8** | **图表/表格文献对标：七维（列完备/统计量/单位/可比性/分组/图型/学术表达）逐维有证据，对标 ≥3 篇同领域论文，无 `GAP_MAJOR`；矩阵落 `state/reports/figure-table-benchmark/`** | **node-review B1 PASS（审阅者 = mm-figure-table-benchmarker）** | **阻塞图表定稿与论文提交** |
 | W1 | N7 写作前 | 每个主张有代码输出/图表支撑 | **node-start N7 时 V1 已过自动 PASS** | 阻塞正文写作 |
 | A2 | N7 后 | 写作反模式扫描 + 摘要 ≥4 数字 + 无套话黑名单 | **round-score N7 达标（total≥pass）自动 PASS** | ⛔ 硬阻断 |
@@ -361,7 +367,9 @@ python state/state_utils.py review-loop <Nx> --dir .
 | H1/H2/H3 | N1/N4/N7 后 | 人工确认（题型判定/数值量级/论文整体），用户不在时写 `human_checkpoint.md` 挂起 | auto-check（自动核查）+ h-confirm（人工追认） | 人工在环 |
 | S\<n\>-Nx | N4/N5/N7/N8 每轮 | 迭代轮次评分 ≥ pass（termination 配置） | round-score 自动创建 | 轮次内 |
 
-> 说明：M1/D1/P1/P2/A1/A2/A3 与参考项目同类门禁对齐；T1/V1/W1/W2/B1/H1-H3 为系统扩展（ref 无对应定义）——"对齐参考项目"为**部分对齐**。
+> 🔴 **A1/A2 不是独立登记门禁，而是轮次评分的派生判定**：它们**未登记在 `shared/contracts/gates-registry.json`**（该文件是全部门禁的唯一机器可读事实源），也不出现在 `state/decision_log.json` 的静态 `gates` 中。语义上 A1 = "N4 轮次评分 total ≥ pass 且反模式 0 High"、A2 = "N7 轮次评分 total ≥ pass 且摘要数字/套话达标"，二者由 `round-score` 达标**自动成立**（下表"通过标准"列已注明）。因此：**任何门禁清单/审计只看 gates-registry 的 13 个 id**（M1/D1/P1/P2/T1/V1/B1/W1/W2/A3/H1/H2/H3）+ 动态 S 门禁；A1/A2 不作独立 gate id 使用，避免伪造"已登记门禁"。
+>
+> 说明：M1/D1/P1/P2/A3 与参考项目同类门禁对齐；T1/V1/W1/W2/B1/H1-H3 为系统扩展（ref 无对应定义）——"对齐参考项目"为**部分对齐**。A1/A2 为评分派生物，与 ref 的独立门禁**不同构**。
 >
 > **B1 判定口径**：`COMPLETE`（七维全 PASS 且 ≥3 篇对标）/ `GAP_MINOR`（仅单位/图型/学术表达问题）/ `GAP_MAJOR`（列完备/统计量/可比性/分组任一缺失，或对标不足 3 篇）/ `BLOCKED`（检索不可用）。
 > 只有 `COMPLETE` 与 `GAP_MINOR` 可放行；`GAP_MAJOR` 必须回传 visualization（图）或 writing（表）补齐后复检；`BLOCKED` 由编排方决定降级并留痕。
@@ -409,14 +417,14 @@ DECIDE  读 termination 决策：
 
 ### 7.2 Deep Research 自动迭代审阅 + 知识卡片派发（学术能力嵌入迭代环）
 
-**触发**：一轮迭代不达标（repair_and_rerun / keep_best）需要深挖根因、或 SEARCH 需要系统性文献调研时，orchestrator **按需唤起 Deep Research**（`deep-research` Skill 及其已注册 Agent `research_architect_agent / synthesis_agent / report_compiler_agent`，或 `literature / researcher`）对失败根因做针对性调研，结果**回填下一轮 SEARCH 的依据**（根因分析 → 推荐方案 → 参考来源），并把检索结果沉淀为知识卡片。
+**触发**：一轮迭代不达标（repair_and_rerun / keep_best）需要深挖根因、或 SEARCH 需要系统性文献调研时，orchestrator **按需唤起 Deep Research**（外部 `academic-research-skills:deep-research` Skill 及其已注册 Agent `research_architect_agent / synthesis_agent / report_compiler_agent`，或本插件的 `literature / researcher` 子代理）对失败根因做针对性调研，结果**回填下一轮 SEARCH 的依据**（根因分析 → 推荐方案 → 参考来源），并把检索结果沉淀为知识卡片。
 
 **知识卡片派发（机器入口 `search-evidence <Nx>`）**：
 - 所有核心节点 MCP 检索结果按 `mcp/knowledge-card.template.md` 沉淀为知识卡片（落 `state/reports/mcp-cards/`）、留痕 `state/reports/mcp-calls.jsonl`、文献归 `state/reports/references-ledger.md`（GB/T 7714）；
 - orchestrator 后续派发该节点（或下游节点）时，先 `python state/state_utils.py search-evidence <Nx>` 汇总该节点知识卡片/案例/台账/MCP 留痕，**随派发 prompt / handoff 分发给对应执行与审阅 Agent**，作为其外部依据（禁止纯内生）；
 - N8 终检按 `mcp/validation-checkpoints.md` 校验"六节点必调留痕 + 知识卡片 + 台账"闭环，无记录不通过。
 - 🔴 **每轮介入留痕（可审计）**：N4/N5/N7 每次 Deep Research 介入（SEARCH 检索方案 / SCORE 先进性核查 / DECIDE 失败分析）执行 `dr-note <Nx> --round <n> --phase <...> --role <...> --topic <...>`，落 `state/reports/dr-interventions.jsonl` 并同步 `rounds[n].deep_research`；`dr-list <Nx> [--round n]` 查询，N8 终检可用其核对"每轮有据介入"。
-- **统一规格（SSOT）**：9 阶段协作闭环、Deep Research 嵌入点清单、迭代环融合方案的完整口径见 `docs/optimization/agent-collaboration-loop.md`（orchestrator / 主控 SKILL / 本 SKILL 均引用之）。
+- **统一规格（SSOT）**：9 阶段协作闭环、Deep Research 嵌入点清单、迭代环融合方案的历史设计口径见 `docs/archive/v1.x-optimization/agent-collaboration-loop.md`（归档文档，仅作设计来源；与本文 §5/§7 冲突时以本文为准）。
 
 ### 7.1 迭代报告留存（跨轮复读、进步与修改的依据）
 
@@ -484,7 +492,9 @@ State-Sha: <decision_log.json 写后 sha256 前 8 位>
 | 表述清晰性 | 0.20 | 结构完整/语言清晰/图表规范/**去AI化（AI-ness 检测，加载 humanizer 技能执行）** |
 | 格式规范性 | 0.10 | LaTeX 可编译/页数合规/引用与编号 |
 
-> 🔴 **去 AI 化（humanize）**：论文评审（N7 每轮 + N8 终审）必须加载 `humanizer` / `academic-humanize` 技能做 AI-ness 检测（AI 套话/模板句式/机械排比/空泛总结），结果计入表述清晰性；N8 终审前由 orchestrator 委托 **humanize** 专项检测（报告落 `state/reports/`），有残留 AI 模式 → 返回 writing 修订后复审，检测通过才放行 A3。
+> 🔴 **去 AI 化（humanize）分工（加载资格以 `humanizer` 自身规则为准）**：`humanizer` / `academic-humanize` 声明**仅供 `humanize` 子代理加载**，因此：
+> - **N7 每轮 reviewer**：用 `mm-self-review` 自带的「去 AI 化检查清单」（用词/结构/数学建模特有模式）做轻量检测，结果计入"表述清晰性"维度——**不加载** humanizer；
+> - **N8 终审前**：由 orchestrator 委托 **humanize** 子代理执行 36 模式全量检测（加载 humanizer / academic-humanize），报告落 `state/reports/`；有残留 AI 模式 → 返回 writing 修订后复审，检测通过才放行 A3。
 
 ### 9.3 硬上限与仲裁（两环共用，借鉴 ref 15-scoring-rubric）
 
@@ -560,7 +570,7 @@ python state/state_utils.py round-decide <N4|N5|N7|N8> --round N [--feedback F] 
 python state/state_utils.py round-score <N4|N5|N7|N8> --round N --total T --dims '{...}' --judge <审阅Agent> [--allow-missing-mcp] [--git] [--dir .]
          # 🔴 核心节点（N4/N5/N7）本轮必须有 MCP 检索留痕（mcp-calls.jsonl/cases），否则拒绝评分（禁止纯内生）
 python state/state_utils.py node-review <Nx> --agent <id> --result <PASS|FAIL|BLOCKED> --skills s1,s2 [--allow-missing-mcp] [--dir .]
-         # 🔴 N1/N3/N4/N5/N7 的 PASS 审阅必须有 MCP 检索留痕，否则拒绝（可 --allow-missing-mcp 显式豁免）
+         # 🔴 N1/N3/N4/N5/N6/N7 的 PASS 审阅必须有 MCP 检索留痕，否则拒绝（可 --allow-missing-mcp 显式豁免）
 python state/state_utils.py search-evidence <Nx> [--dir .]                                     # 汇总节点检索证据派发清单（知识卡片/案例/台账/MCP 留痕，派发 Agent 时携带）
 python state/state_utils.py dr-note <Nx> [--round N] --phase <SEARCH|SCORE|DECIDE|NODE> --role <research_architect|literature|researcher|synthesis|report_compiler> --topic <问题> [--input I] [--output O] [--ref R] [--dir .]
          # 🔴 Deep Research 介入留痕：落 state/reports/dr-interventions.jsonl 并同步 rounds[n].deep_research（N4/N5/N7 每轮介入必留）
@@ -627,12 +637,12 @@ python state/state_utils.py sync-plan [--dir .]                                 
 |---|---|
 | `ref/math_model/…`（**外部参考项目，不随本插件分发**） | 下列 4 条为该参考项目的路径，仅作设计来源标注。本机若未放置该参考仓库（`.gitignore` 已忽略 `ref/`），这些路径不可读，属正常情况，**不得当作本地文件引用**。 |
 | `ref/math_model/state/decision_log.json` | 状态 schema 1.0 蓝本（本 schema 2.0 为其严格超集） |
-| `ref/math_model/references/08-stage-verification.md` | 门禁思想来源（M1/D1/P1/P2/A1/A2/A3 同类对齐；T1/V1/W1/W2/B1/H1-H3 为系统扩展） |
+| `ref/math_model/references/08-stage-verification.md` | 门禁思想来源（M1/D1/P1/P2/A3 同类对齐；A1/A2 为轮次评分派生判定、非独立门禁；T1/V1/W1/W2/B1/H1-H3 为系统扩展） |
 | `ref/math_model/references/15-scoring-rubric.md` | 五维评分锚点、硬上限、仲裁规则借鉴来源（部分对齐） |
 | `ref/math_model/workflows/adversarial-review.js` | 对抗审稿聚合实现参考（≤4 轮、目标 7.5） |
 | `shared/state-engine/state_utils.py` | 状态节点 CLI 入口（薄分发层；init 时连同 `state_defs/state_scaffold/state_nodes/state_review/state_audit/state_rounds/state_search` 兄弟模块一并复制进项目 state/） |
 | `shared/contracts/gates-registry.json` | **门禁登记单一事实源**（2.0.0 新增）：全部门禁的 id/节点/时机/类型/阻断级别/判据/产出者/阈值。改门禁先改此处。 |
-| `mcp/call-hierarchy.md` | 核心节点 MCP 必调六节点表（N1/N3/N4/N5/N7，禁止纯内生） |
+| `mcp/call-hierarchy.md` | 核心节点 MCP 必调六节点表（N1/N3/N4/N5/N6/N7，禁止纯内生；与 `shared/state-engine/state_defs.py` 的 `MCP_MANDATORY_NODES` 同源） |
 | `mcp/knowledge-card.template.md` / `mcp/reference-ledger.template.md` | 检索知识卡片与 GB/T 7714 台账模板（search-evidence 派发载体） |
-| `deep-research` Skill | 迭代不达标时的自动迭代审阅与根因深度调研（按需唤起，回填下一轮 SEARCH） |
+| 外部 `academic-research-skills:deep-research` Skill | 迭代不达标时的自动迭代审阅与根因深度调研（按需唤起，回填下一轮 SEARCH）；本仓库不持有副本，未装则由 `mm-skill-router` 记 `unresolved` |
 | `mathematical-modeling/SKILL.md` | 主控 Skill（阶段表与本规范联动） |

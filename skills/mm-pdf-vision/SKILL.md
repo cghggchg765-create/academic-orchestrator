@@ -7,12 +7,11 @@ metadata:
   status: active
   related_skills:
     - mm-latex-writing
-    - make-pdf
     - mm-self-review
     - latex-guard
 ---
 
-【范围】竞赛题目 PDF 图形识别。一般 PDF 解析请用 pdf / pdf-to-markdown 等技能。
+【范围】竞赛论文最终 PDF 的视觉与量化排版核查（页序/页码/页数/图表位置/乱码/身份信息）。一般 PDF 文本解析请用 `pdf` / `pdf-to-markdown`；题目 PDF 的图形读取由 `problem_guard.py figures --mode vision` 承担（见主控 SKILL "题目 PDF 图形处理"）。
 
 # MM PDF Vision — PDF 视觉逐页阅读与格式核查
 

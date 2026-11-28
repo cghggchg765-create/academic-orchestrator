@@ -23,7 +23,12 @@ PLUGIN_DIR = CACHE_ROOT / "academic-orchestrator"
 INSTALLED = CACHE_ROOT / "installed_plugins.json"
 KNOWN_MARKETPLACES = CACHE_ROOT / "known_marketplaces.json"
 
-AGENT_COUNT, SKILL_COUNT, COMMAND_COUNT = 24, 34, 22
+AGENT_COUNT, SKILL_COUNT, COMMAND_COUNT = 21, 25, 7
+# 本插件在 ZCode 里的 marketplace id（known_marketplaces.json 的 id 字段与
+# marketplace.json 同源）。旧实现写死 "math-modeling"——本插件已并入
+# academic-orchestrator，该 id 不存在，于是 /mm-boot 第 0.5 步对任何正确安装都报
+# "known_marketplaces.json 未收录 math-modeling"（恒假 FAIL，把正常安装判成坏）。
+MARKETPLACE_ID = "academic-orchestrator"
 HOSTILE_NAMES = ("math", "modeling", "mm-", "academic-", "humaniz", "latex", "mathematical-")
 PLUGIN_ID = "academic-orchestrator@academic-orchestrator"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
@@ -427,8 +432,8 @@ def main() -> int:
     marketplaces = _read_json(paths.known_marketplaces)
     if isinstance(marketplaces, dict):
         ids = {item.get("id") for item in marketplaces.get("marketplaces", []) if isinstance(item, dict)}
-        if "math-modeling" not in ids:
-            issues.append("known_marketplaces.json 未收录 math-modeling")
+        if MARKETPLACE_ID not in ids:
+            issues.append(f"known_marketplaces.json 未收录 {MARKETPLACE_ID}")
     else:
         issues.append("known_marketplaces.json 缺失或不可解析")
     residue = check_user_level_residue(issues)
