@@ -75,6 +75,17 @@ DEP_MAP = {
     "visio-image-rebuilder": [],
 }
 
+# 模块名 → pip 包名。find_spec 用的是 import 名，pip install 用的是分发名，
+# 两者不一致时（PIL/Pillow、fitz/PyMuPDF、yaml/PyYAML）直接照模块名装必然失败——
+# 子 Agent 报"缺 plotly/fitz"却无法自行修复，根因就在这条映射缺失。
+MODULE_TO_PIP = {
+    "PIL": "Pillow",
+    "fitz": "PyMuPDF",
+    "yaml": "PyYAML",
+    "sklearn": "scikit-learn",
+    "cv2": "opencv-python",
+}
+
 
 def add(rows: list[dict], level: str, item: str, detail: str) -> None:
     rows.append({"level": level, "item": item, "detail": detail})
@@ -246,9 +257,13 @@ def check_skill(item: dict, rows: list[dict]) -> None:
         else:
             add(rows, "PASS", f"{name}@mirror", "镜像指向一致")
 
-    for dep in DEP_MAP.get(name, []):
-        if importlib.util.find_spec(dep) is None:
-            add(rows, "FAIL", f"{name}:dep", f"缺少 Python 模块 {dep}（宿主解释器 {sys.executable}）")
+    missing_deps = [d for d in DEP_MAP.get(name, [])
+                    if importlib.util.find_spec(d) is None]
+    for dep in missing_deps:
+        pip_name = MODULE_TO_PIP.get(dep, dep)
+        add(rows, "FAIL", f"{name}:dep",
+            f"缺少 Python 模块 {dep}（解释器 {sys.executable}）→ "
+            f"修复: {sys.executable} -m pip install {pip_name}")
 
 
 def check_support(registry: dict, rows: list[dict]) -> None:
@@ -380,6 +395,12 @@ def check_env(registry: dict, rows: list[dict], deep: bool) -> None:
         add(rows, "WARN", "python:venv",
             f"当前解释器是虚拟环境 {sys.prefix}；:dep 结果反映的是该 venv，"
             f"不代表宿主 Python。判断技能可用性请用宿主解释器重跑本 doctor。")
+        # 装配边界（强制纪律）：绘图依赖属于**任务产物**的运行时，必须装在
+        # 该任务自己的项目 venv 里，不得装进插件/工具的共享 venv——
+        # 后者是开发环境，往里塞运行时库会污染全局、且随插件升级丢失。
+        add(rows, "INFO", "dep:install-scope",
+            "绘图依赖请装到任务项目的 .venv（`.venv/Scripts/python -m pip install ...`），"
+            "不要装进插件/工具自身的 venv。")
 
 
 def finish(rows: list[dict], as_json: bool, strict: bool) -> int:
@@ -392,6 +413,14 @@ def finish(rows: list[dict], as_json: bool, strict: bool) -> int:
         for r in rows:
             print(f"[{r['level']}] {r['item']:<{width}} {r['detail']}")
         print(f"\nSUMMARY: PASS={sum(1 for r in rows if r['level']=='PASS')} WARN={len(warns)} FAIL={len(fails)} INFO={sum(1 for r in rows if r['level']=='INFO')}")
+    if fails:
+        # 依赖缺失汇总修复：一次性给出可复制命令，避免子 Agent 逐个试错
+        dep_fails = [r for r in fails if r["item"].endswith(":dep")]
+        if dep_fails:
+            mods = sorted({r["item"].split(":", 1)[0] for r in dep_fails})
+            pkgs = " ".join(sorted({MODULE_TO_PIP.get(m, m) for m in mods}))
+            print(f"\n依赖缺失汇总修复（当前解释器 {sys.executable}）:\n"
+                  f"  {sys.executable} -m pip install {pkgs}")
     if fails or (strict and warns):
         return 1
     return 0
