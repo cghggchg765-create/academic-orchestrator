@@ -40,6 +40,33 @@ metadata:
 | `state/skill-routing/<节点>.json` | 运行时产物 | 本次派发清单（must_load / supporting / 每个能力的候选与分数 / 未解决项） |
 | 本机已装 skill 的 `SKILL.md` frontmatter | 专业层自治 | 各 skill 自报 name/description；路由层只读取、不修改 |
 
+### 🔴 词表维护的三条硬规则（都是踩坑换来的）
+
+1. **词根 + 短语双层，不能只有短语**。
+   原词表写"论文写作"/"paper writing"完整短语，用户说"写论文的方法章节"就命中不了，
+   `plan_for_task` 实测对 17 个真实任务**全部返回空**。每个能力必须补 2-6 字符的核心词根
+   （论文/章节/撰写/draft/manuscript/section）。
+
+2. **易跨域的能力必须配 `anti_keywords`**。
+   `table.build` 若不排除 `dynamodb/bigquery/data lake`，数据库表设计 skill 会挤进学术表格能力；
+   `paper.revision` 若不排除 `nocobase/database/migration`，数据库版本迁移会冒充论文修订。
+
+3. **泛词不加特异度权重**（`_GENERIC_KEYWORDS`）。
+   `data/table/figure/provenance/highlights/translation` 这类词跨领域都会出现，
+   命中它们不能说明 skill 做这件事。只让**具体长词**参与特异度加分。
+
+### 打分与阈值（`selection_policy`）
+
+| 键 | 作用 | 调它时的注意 |
+|---|---|---|
+| `min_score` | 候选最低分（当前 2.5） | 太高会把"只用一个精准词描述自己"的 skill 全过滤（原 3.0 时 nature-experiment-log 完全不可见）；太低会放进噪声 |
+| `specificity_weight` | 长关键词加分权重 | 配合 `_GENERIC_KEYWORDS` 用，否则 dynamodb 会靠 "table" 混进 table.build |
+| `per_capability_primary` | 每能力取几个 primary | 当前 1，避免同质 skill 并列加载互相覆盖 |
+| `max_stage_primary` | 单阶段 primary 上限 | 当前 4；提高会让子 Agent 一次加载过多规范 |
+
+**验证命令**：`pytest tests/test_skill_routing.py`（15 例，锁住漏配/错配/空阶段/空壳/单一词五类回归）
++ `python scripts/lint_contracts.py`（结构校验：能力 id 唯一、关键词非空、阶段引用存在、N4/N6/N7 挂对能力）。
+
 ## 执行流程
 
 ### 第一步：开工前生成清单（必须）

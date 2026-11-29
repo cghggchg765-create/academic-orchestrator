@@ -773,3 +773,10 @@ args = ["-q"]
 id = "paper-discipline-lint"
 path = "tests/test_paper_discipline.py"
 args = ["-q"]
+
+# 技能路由：漏配（任务→能力全 0）、错配（nocobase→论文修订）、
+# 空阶段（N4 无路由）、空壳能力、单一精准词 skill 不可见。
+[[pytest]]
+id = "skill-routing-coverage"
+path = "tests/test_skill_routing.py"
+args = ["-q"]

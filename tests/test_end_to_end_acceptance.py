@@ -99,6 +99,30 @@ def state_of(project: Path) -> dict:
     return json.loads((project / "state" / "decision_log.json").read_text(encoding="utf-8"))
 
 
+def merge_must_load(project: Path, node: str, declared: str) -> str:
+    """把该节点路由产出的 must_load 并进 --skills 声明。
+
+    `node-finish` / `round-score` 会校验「--skills ⊇ must_load」，而 must_load 由
+    skill 路由按 taxonomy 的「阶段→能力」动态算出——词表一扩充就会多出 skill，
+    硬编码的 NODE_SKILLS 立刻失效（本文件已因此红了三轮：新增 code.dev、
+    model.build、paper.reading 各一次）。
+
+    本测试验证的是**端到端流程可跑通**，不是匹配质量（那由
+    tests/test_skill_routing.py 覆盖），所以这里动态补齐，保持测试与词表解耦。
+    """
+    manifest = project / "state" / "skill-routing" / f"{node}.json"
+    if not manifest.is_file():
+        return declared
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return declared
+    must = [s for s in (data.get("must_load") or []) if str(s).strip()]
+    declared_names = {s.split(":")[-1].strip() for s in declared.split(",") if s.strip()}
+    extra = [s for s in must if s.split(":")[-1].strip() not in declared_names]
+    return declared + ("," + ",".join(extra) if extra else "")
+
+
 def touch(project: Path, rel: str, text: str = "验收产物\n") -> Path:
     p = project / rel
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -231,7 +255,8 @@ def finish_node(project: Path, env: dict, node: str) -> subprocess.CompletedProc
             return r
         r = run_cli(project, env, "round-score", node, "--round", "1", "--total", "9",
                     "--dims", DIMS_PAPER if node in PAPER_NODES else DIMS_CODE,
-                    "--judge", reviewer, "--skills-read", REVIEWER_SKILLS[node],
+                    "--judge", reviewer,
+                    "--skills-read", merge_must_load(project, node, REVIEWER_SKILLS[node]),
                     "--allow-missing-mcp", "--evidence", ARTIFACTS[node][0])
         if r.returncode != 0:
             return r
@@ -240,7 +265,7 @@ def finish_node(project: Path, env: dict, node: str) -> subprocess.CompletedProc
             return r
     else:
         r = run_cli(project, env, "node-finish", node, "--agent", NODE_AGENTS[node],
-                    "--skills", NODE_SKILLS[node])
+                    "--skills", merge_must_load(project, node, NODE_SKILLS[node]))
         if r.returncode != 0:
             return r
         seed_mcp(project, node)

@@ -67,6 +67,30 @@ def _haystack(skill: dict) -> tuple[str, str]:
     return name, desc
 
 
+# 泛词：跨领域都会出现的词，命中它们不能说明 skill 做这件事。
+# 只用于"是否给特异度加分"的判定，不影响命中计数本身（否则会破坏精确短语匹配）。
+_GENERIC_KEYWORDS = frozenset({
+    "data", "table", "figure", "paper", "model", "code", "review", "search",
+    "provenance", "highlights", "writing", "section", "draft", "render",
+    "translation", "tabular", "translate", "slides", "graph", "statement",
+    "数据", "表格", "图", "模型", "代码", "论文", "搜索", "检索", "写作",
+    "章节", "渲染", "声明", "可用性", "翻译", "幻灯片",
+})
+
+
+def _is_short_generic(keyword: str) -> bool:
+    """过短的词（中文 <3 字 / 英文 <5 字符）不具区分度，不给特异度加分。
+
+    例："统计"(2 字) 太泛；"统计分析"(4 字) 才具体。"table"(5) 也算泛词已在
+    _GENERIC_KEYWORDS 里；这里是长度兜底，防止新加的短词又带来噪声。
+    """
+    k = str(keyword or "").strip()
+    if not k:
+        return True
+    has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in k)
+    return len(k) < 3 if has_cjk else len(k) < 5
+
+
 def _count_hits(keywords: list[str], name: str, desc: str) -> tuple[int, int, list[str]]:
     """统计关键词命中：返回 (name 命中数, desc 命中数, 命中关键词列表)。
 
@@ -95,8 +119,23 @@ def score_skill(skill: dict, keywords: list[str], policy: dict) -> dict:
     name, desc = _haystack(skill)
     name_hits, desc_hits, matched = _count_hits(keywords, name, desc)
     score = name_hits * policy["name_weight"] + desc_hits * policy["description_weight"]
-    # 命中不同关键词越多，说明能力覆盖越广，轻微加权（对数抑制，防止长描述刷分）
+    # 关键词**特异性加权**：长词比短词信息量大得多。
+    # "命中「实验日志」(4 字)"说明这个 skill 真做这件事；"命中「数据」(2 字)"
+    # 可能只是描述里顺带提了一句。原实现只按命中个数计分（desc 权重 1.0），
+    # 导致只用一个精准长词描述自己的 skill 恒得 2.0 < min_score 3.0 被过滤——
+    # 实测 nature-experiment-log 因此完全不可见。
+    #
+    # 但泛词（provenance/table/highlights/data 之类）极易带来跨域噪声：
+    # 现实测 dynamodb(命中 table)、adobe-edit-quick-cut(命中 highlights)、
+    # ara-research-manager(命中 provenance) 都挤进了 table.build / submission.package。
+    # 因此**泛词不计特异度**——只有"足够具体"的词才加分。
     if matched:
+        specific = [k for k in set(matched) if k.casefold() not in _GENERIC_KEYWORDS
+                    and not _is_short_generic(k)]
+        if specific:
+            specificity = sum(min(len(k), 8) for k in specific) / 8.0
+            score += min(specificity, 3.0) * policy.get("specificity_weight", 1.0)
+        # 命中不同关键词越多，说明能力覆盖越广，轻微加权（对数抑制，防长描述刷分）
         score += math.log2(1 + len(set(matched)))
     return {
         "skill_id": skill["skill_id"],
@@ -120,12 +159,19 @@ def match_capability(capability_id: str, taxonomy: dict, skills: list[dict],
     excluded = {s.casefold() for s in (exclude_skills or set())}
     # 纯编排入口不是专业执行者：加载它们等于把流程再套一层，故不参与匹配
     excluded |= {s.casefold() for s in policy["routing_skills"]}
+    # 能力级反义排除：命中这些词的 skill 不得进入该能力
+    # （防跨域错配，如 paper.revision 不该收 nocobase-revision）
+    anti = [str(a) for a in (capability.get("anti_keywords") or []) if str(a).strip()]
     results: list[dict] = []
     for skill in skills:
         if policy["exclude_disabled_skills"] and skill.get("disabled"):
             continue
         if skill["skill_id"].casefold() in excluded:
             continue
+        if anti:
+            hay = (skill.get("skill_id", "") + " " + (skill.get("description") or "")).casefold()
+            if any(_keyword_hit(a, hay) for a in anti):
+                continue
         scored = score_skill(skill, capability.get("keywords", []), policy)
         if policy["require_name_or_description_hit"] and not scored["matched_keywords"]:
             continue
@@ -223,13 +269,23 @@ def plan_for_task(task_text: str, taxonomy: dict, skills: list[dict],
     matched_caps: list[dict] = []
     for cap in taxonomy.get("capabilities", []):
         keywords = cap.get("keywords", [])
-        name_hits, _, matched = _count_hits(keywords, "", text)
-        if name_hits:
+        # 任务文本是"自然语言描述"，不是 skill 的 name——
+        # 原实现写成 `_count_hits(keywords, "", text)` 然后判 `if name_hits:`，
+        # 而 name_hits 统计的是第一个参数（空字符串）的命中，恒为 0，
+        # 于是 plan_for_task 对**任何**任务都返回空（实测 17/17 全 0）。
+        # 正确做法：把任务文本当 description 侧匹配，用 matched 判命中。
+        _n, _d, matched = _count_hits(keywords, "", text)
+        if matched:
+            # 反义排除：命中任一 anti_keyword 直接丢弃，防跨域错配
+            # （如 paper.revision 不该被 "nocobase database migration" 命中）
+            anti = cap.get("anti_keywords") or []
+            if any(_keyword_hit(a, text) for a in anti if str(a).strip()):
+                continue
             matched_caps.append({
                 "capability": cap["id"],
                 "label": cap.get("label", cap["id"]),
                 "matched_keywords": sorted(set(matched)),
-                "hits": name_hits,
+                "hits": len(set(matched)),
             })
     matched_caps.sort(key=lambda r: (-r["hits"], r["capability"]))
     rows: list[dict] = []

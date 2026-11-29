@@ -1,7 +1,7 @@
 {
   "_comment": "能力词表（协调层唯一持有的知识）。本文件只描述『需要什么能力』，绝不记录任何具体 skill 名称。具体用哪个 skill 由 skill_router 在运行时扫描本机已装 skill 的 description 后匹配得出——因此专业 skill 升级、替换、新增都不需要改动本插件。",
   "schema_version": "1.0",
-  "version": "1.1.0",
+  "version": "2.1.0",
   "capabilities": [
     {
       "id": "paper.writing",
@@ -29,11 +29,35 @@
         "compose",
         "起草",
         "论证重构",
-        "正文压缩"
+        "正文压缩",
+        "论文",
+        "章节",
+        "正文",
+        "撰写",
+        "写作",
+        "重构",
+        "学术表达",
+        "论点",
+        "论证",
+        "段落",
+        "摘要",
+        "引言",
+        "方法章",
+        "结论",
+        "section",
+        "write",
+        "chapter",
+        "abstract",
+        "introduction",
+        "argument"
       ],
       "output_kinds": [
         "prose",
         "latex"
+      ],
+      "anti_keywords": [
+        "nocobase",
+        "database migration"
       ]
     },
     {
@@ -60,7 +84,25 @@
         "style",
         "润色",
         "语言",
-        "措辞"
+        "措辞",
+        "打磨",
+        "表达",
+        "风格",
+        "语感",
+        "精炼",
+        "简洁",
+        "学术化",
+        "术语统一",
+        "翻译",
+        "中译英",
+        "英译中",
+        "去味",
+        "polish",
+        "tighten",
+        "translate",
+        "clarity",
+        "word choice",
+        "conciseness"
       ],
       "output_kinds": [
         "prose"
@@ -84,10 +126,23 @@
         "review report",
         "reviewing",
         "评阅",
-        "审阅报告"
+        "审阅报告",
+        "同行评议",
+        "模拟评审",
+        "评审意见",
+        "打分",
+        "接收率",
+        "拒稿",
+        "major revision",
+        "minor revision",
+        "review",
+        "evaluate manuscript"
       ],
       "output_kinds": [
         "review_report"
+      ],
+      "anti_keywords": [
+        "nocobase"
       ]
     },
     {
@@ -101,11 +156,30 @@
         "rebuttal",
         "response to reviewers",
         "revision",
-        "revision coach"
+        "revision coach",
+        "修回",
+        "返修",
+        "修订稿",
+        "审稿回应",
+        "逐条回复",
+        "response letter",
+        "revise",
+        "point-by-point",
+        "cover letter",
+        "resubmit",
+        "track changes"
       ],
       "output_kinds": [
         "prose",
         "response_letter"
+      ],
+      "anti_keywords": [
+        "nocobase",
+        "database",
+        "migration",
+        "schema",
+        "sql",
+        "rollback"
       ]
     },
     {
@@ -132,7 +206,18 @@
         "文献检索",
         "文献综述",
         "related work",
-        "background research"
+        "background research",
+        "查文献",
+        "找论文",
+        "文献矩阵",
+        "系统综述",
+        "数据库检索",
+        "PubMed",
+        "Web of Science",
+        "review",
+        "bibliography",
+        "corpus",
+        "survey papers"
       ],
       "output_kinds": [
         "review_matrix",
@@ -152,7 +237,17 @@
         "methodology",
         "research question",
         "hypothesis",
-        "identification strategy"
+        "identification strategy",
+        "实验设计",
+        "识别策略",
+        "选题",
+        "研究方案",
+        "技术路线",
+        "框架设计",
+        "变量设计",
+        "study design",
+        "identification",
+        "conceptual framework"
       ],
       "output_kinds": [
         "prose"
@@ -171,7 +266,20 @@
         "reference check",
         "bibliography",
         "cite",
-        "bib"
+        "bib",
+        "引用",
+        "参考文献",
+        "DOI",
+        "查重引",
+        "文献真实性",
+        "引文",
+        "citation",
+        "reference",
+        "doi",
+        "verify citation",
+        "bibtex",
+        "bibliography check",
+        "crossref"
       ],
       "output_kinds": [
         "audit_report"
@@ -194,10 +302,41 @@
         "reproducibility",
         "可复现性",
         "integrity check",
-        "引用合规"
+        "引用合规",
+        "诚信",
+        "学术不端",
+        "数据造假",
+        "可复现",
+        "复现性",
+        "撤稿",
+        "伦理",
+        "利益冲突",
+        "integrity",
+        "misconduct",
+        "retraction",
+        "ethics",
+        "data availability",
+        "claim evidence",
+        "声明",
+        "可用性",
+        "数据可用性",
+        "data availability statement",
+        "author contributions",
+        "利益冲突声明",
+        "伦理声明",
+        "funding statement",
+        "生成声明"
       ],
       "output_kinds": [
         "audit_report"
+      ],
+      "anti_keywords": [
+        "market research",
+        "市场调研",
+        "crm",
+        "carta",
+        "salesforce",
+        "accounting"
       ]
     },
     {
@@ -214,7 +353,15 @@
         "de-AI",
         "AI detection",
         "AI-ness",
-        "naturalize"
+        "naturalize",
+        "机器感",
+        "模板腔",
+        "生硬",
+        "人工化",
+        "de-ai",
+        "ai-generated",
+        "robotic",
+        "formulaic"
       ],
       "output_kinds": [
         "prose",
@@ -240,10 +387,30 @@
         "visualization",
         "visualisation",
         "可视化",
-        "出图"
+        "出图",
+        "图",
+        "画图",
+        "配图",
+        "图表",
+        "曲线",
+        "散点",
+        "柱状",
+        "折线",
+        "热力图",
+        "箱线",
+        "子图",
+        "配色",
+        "graph",
+        "panel",
+        "ggplot",
+        "axis",
+        "legend"
       ],
       "output_kinds": [
         "figure"
+      ],
+      "anti_keywords": [
+        "nocobase"
       ]
     },
     {
@@ -262,7 +429,17 @@
         "schematic",
         "visio",
         "architecture",
-        "框架图"
+        "框架图",
+        "结构图",
+        "框图",
+        "泳道",
+        "UML",
+        "思维导图",
+        "网络图",
+        "mermaid",
+        "architecture diagram",
+        "mindmap",
+        "swimlane"
       ],
       "output_kinds": [
         "figure"
@@ -281,7 +458,20 @@
         "figure audit",
         "vector export",
         "publication-ready",
-        "svg"
+        "svg",
+        "图规范",
+        "图质量",
+        "DPI",
+        "图注",
+        "坐标轴",
+        "字体",
+        "图例",
+        "色盲",
+        "图检",
+        "figure quality",
+        "caption",
+        "axis label",
+        "colorblind"
       ],
       "output_kinds": [
         "audit_report",
@@ -305,7 +495,11 @@
         "table completeness",
         "chart comparison",
         "what figures do papers use",
-        "表头设计"
+        "表头设计",
+        "对标同行",
+        "图表完备性",
+        "表列名",
+        "peer figures"
       ],
       "output_kinds": [
         "benchmark_matrix",
@@ -324,10 +518,30 @@
         "tabular",
         "table formatting",
         "table caption",
-        "数据表"
+        "数据表",
+        "表格",
+        "多级表头",
+        "列名",
+        "表头",
+        "table",
+        "latex table",
+        "column header"
       ],
       "output_kinds": [
         "table"
+      ],
+      "anti_keywords": [
+        "dynamodb",
+        "bigquery",
+        "data lake",
+        "database",
+        "sql",
+        "partition key",
+        "cassandra",
+        "mongodb",
+        "warehouse schema",
+        "opensearch",
+        "kafka"
       ]
     },
     {
@@ -347,7 +561,10 @@
         "绘图协同",
         "figure pipeline",
         "多个图一起",
-        "图表体系"
+        "图表体系",
+        "绘图流程",
+        "多图统一",
+        "multi-figure"
       ],
       "output_kinds": [
         "figure",
@@ -373,7 +590,18 @@
         "文风治理",
         "口吻",
         "de-AI",
-        "naturalize"
+        "naturalize",
+        "语音",
+        "配音",
+        "朗读",
+        "TTS",
+        "旁白",
+        "有声",
+        "voice",
+        "speech",
+        "tts",
+        "narration",
+        "audio"
       ],
       "output_kinds": [
         "prose",
@@ -392,7 +620,17 @@
         "ctex",
         "typeset",
         "compile",
-        "xelatex"
+        "xelatex",
+        "LaTeX",
+        "公式",
+        "报错",
+        "宏包",
+        "版式",
+        "交叉引用",
+        "编译失败",
+        "overfull",
+        "preamble",
+        "bibtex"
       ],
       "output_kinds": [
         "pdf",
@@ -412,7 +650,24 @@
         "regression",
         "significance",
         "hypothesis test",
-        "metrics"
+        "metrics",
+        "统计",
+        "p值",
+        "置信区间",
+        "方差",
+        "相关性",
+        "效应量",
+        "样本量",
+        "误差棒",
+        "敏感性",
+        "p-value",
+        "confidence interval",
+        "t-test",
+        "anova",
+        "effect size",
+        "sample size",
+        "uncertainty",
+        "statistical"
       ],
       "output_kinds": [
         "table",
@@ -432,11 +687,32 @@
         "preprocessing",
         "missing value",
         "outlier",
-        "feature engineering"
+        "feature engineering",
+        "数据",
+        "清洗",
+        "缺失",
+        "特征",
+        "标准化",
+        "归一化",
+        "去重",
+        "数据集划分",
+        "数据探查",
+        "missing",
+        "feature",
+        "normalize",
+        "deduplicate",
+        "data wrangling",
+        "split"
       ],
       "output_kinds": [
         "dataset",
         "table"
+      ],
+      "anti_keywords": [
+        "数据可用性",
+        "data availability",
+        "声明",
+        "statement"
       ]
     },
     {
@@ -451,7 +727,14 @@
         "ocr",
         "merge",
         "split",
-        "form filling"
+        "form filling",
+        "PDF",
+        "合并PDF",
+        "OCR",
+        "渲染页面",
+        "watermark",
+        "form",
+        "render"
       ],
       "output_kinds": [
         "pdf"
@@ -467,7 +750,13 @@
         "目录",
         "页眉页脚",
         "letterhead",
-        "tracked changes"
+        "tracked changes",
+        "Word",
+        "投稿模板",
+        "期刊格式",
+        "word document",
+        "manuscript template",
+        "journal format"
       ],
       "output_kinds": [
         "docx"
@@ -483,7 +772,12 @@
         "工作簿",
         "spreadsheet",
         "workbook",
-        "pivot"
+        "pivot",
+        "Excel",
+        "电子表格",
+        "工作表",
+        "数据表文件",
+        "worksheet"
       ],
       "output_kinds": [
         "xlsx"
@@ -499,15 +793,260 @@
         "汇报",
         "presentation",
         "slide",
-        "deck"
+        "deck",
+        "PPT",
+        "slides",
+        "演示",
+        "答辩",
+        "组会",
+        "slide deck",
+        "seminar",
+        "defense"
       ],
       "output_kinds": [
         "pptx"
       ]
+    },
+    {
+      "id": "code.dev",
+      "label": "代码实现与调试",
+      "keywords": [
+        "代码",
+        "编程",
+        "实现",
+        "算法",
+        "函数",
+        "脚本",
+        "调试",
+        "重构代码",
+        "单元测试",
+        "性能优化",
+        "运行",
+        "报错",
+        "code",
+        "implement",
+        "algorithm",
+        "script",
+        "debug",
+        "refactor",
+        "unit test",
+        "tuning",
+        "optimize code",
+        "python",
+        "function"
+      ],
+      "output_kinds": [
+        "code"
+      ],
+      "anti_keywords": [
+        "video",
+        "sizzle",
+        "reel",
+        "slide deck",
+        "photo card"
+      ]
+    },
+    {
+      "id": "model.build",
+      "label": "建模与公式推导",
+      "keywords": [
+        "建模",
+        "模型",
+        "公式推导",
+        "目标函数",
+        "约束",
+        "假设",
+        "求解",
+        "优化模型",
+        "数学建模",
+        "模型选择",
+        "modeling",
+        "model",
+        "formulation",
+        "objective function",
+        "constraint",
+        "optimization",
+        "mathematical model"
+      ],
+      "output_kinds": [
+        "formula",
+        "code",
+        "prose"
+      ]
+    },
+    {
+      "id": "paper.reading",
+      "label": "论文精读与结构化笔记",
+      "keywords": [
+        "精读",
+        "读论文",
+        "论文笔记",
+        "文献卡片",
+        "paper card",
+        "深读",
+        "逐段读",
+        "复现思路",
+        "拆解论文",
+        "paper reading",
+        "close reading",
+        "deep read",
+        "annotate paper",
+        "xray",
+        "论文x光",
+        "解读论文"
+      ],
+      "output_kinds": [
+        "notes",
+        "prose"
+      ]
+    },
+    {
+      "id": "paper.translation",
+      "label": "论文翻译与双语对照",
+      "keywords": [
+        "翻译",
+        "中英对照",
+        "双语",
+        "逐段翻译",
+        "全文翻译",
+        "译成中文",
+        "translate paper",
+        "bilingual",
+        "parallel text",
+        "translation",
+        "中文版",
+        "英文版"
+      ],
+      "output_kinds": [
+        "prose",
+        "document"
+      ],
+      "anti_keywords": [
+        "amazon",
+        "opensearch",
+        "aws",
+        "migration",
+        "provisioning",
+        "infrastructure"
+      ]
+    },
+    {
+      "id": "experiment.log",
+      "label": "实验记录与可复现日志",
+      "keywords": [
+        "实验日志",
+        "实验记录",
+        "实验过程",
+        "复现记录",
+        "参数记录",
+        "experiment log",
+        "lab notebook",
+        "experiment record",
+        "run log",
+        "provenance",
+        "实验归档"
+      ],
+      "output_kinds": [
+        "markdown",
+        "log"
+      ],
+      "anti_keywords": [
+        "rnaseq",
+        "fastq",
+        "clinical trial",
+        "hl7",
+        "fhir"
+      ]
+    },
+    {
+      "id": "submission.package",
+      "label": "投稿材料与声明文件",
+      "keywords": [
+        "投稿",
+        "投稿信",
+        "cover letter",
+        "数据可用性",
+        "data availability",
+        "作者贡献",
+        "author contributions",
+        "伦理声明",
+        "利益冲突",
+        "funding",
+        "致谢",
+        "submission package",
+        "投稿材料",
+        "声明文件",
+        "highlights",
+        "graphical abstract"
+      ],
+      "output_kinds": [
+        "prose",
+        "document"
+      ],
+      "anti_keywords": [
+        "video",
+        "sizzle",
+        "reel",
+        "amazon",
+        "opensearch",
+        "aws",
+        "azure",
+        "gcp"
+      ]
+    },
+    {
+      "id": "figure.stats",
+      "label": "图表中的统计量核查",
+      "keywords": [
+        "误差棒",
+        "置信区间标注",
+        "样本量标注",
+        "显著性标记",
+        "星号标注",
+        "图注统计",
+        "图表统计量",
+        "error bar",
+        "figure statistics",
+        "statistical annotation",
+        "n=",
+        "p<"
+      ],
+      "output_kinds": [
+        "audit_report"
+      ],
+      "anti_keywords": [
+        "cloudwatch",
+        "amazon",
+        "aws",
+        "azure",
+        "gcp",
+        "prometheus"
+      ]
+    },
+    {
+      "id": "proposal.write",
+      "label": "开题与研究计划撰写",
+      "keywords": [
+        "开题",
+        "开题报告",
+        "研究计划",
+        "基金申请",
+        "标书",
+        "立项",
+        "proposal",
+        "research plan",
+        "grant",
+        "nsfc",
+        "研究方案书",
+        "opening report"
+      ],
+      "output_kinds": [
+        "prose",
+        "document"
+      ]
     }
   ],
   "stage_capabilities": {
-    "_comment": "阶段→能力需求（协调层知识：哪个阶段需要哪类能力）。仍然不含具体 skill 名称。",
     "N1": [
       "literature.search",
       "research.design"
@@ -517,11 +1056,16 @@
       "stats.analysis"
     ],
     "N3": [
-      "research.design",
+      "model.build",
+      "research.design"
+    ],
+    "N4": [
+      "code.dev",
+      "model.build",
       "stats.analysis"
     ],
-    "N4": [],
     "N5": [
+      "code.dev",
       "stats.analysis"
     ],
     "N6": [
@@ -529,38 +1073,60 @@
       "figure.diagram",
       "figure.audit",
       "figure.benchmark",
-      "table.build",
-      "figure.pipeline"
+      "table.build"
     ],
     "N7": [
       "paper.writing",
       "paper.style",
       "latex.build",
       "citation.audit",
-      "figure.benchmark",
       "table.build",
-      "voice.pipeline"
+      "figure.benchmark",
+      "submission.package",
+      "paper.translation"
     ],
     "N8": [
       "paper.review",
       "integrity.audit",
-      "deai",
       "citation.audit",
+      "deai",
       "figure.benchmark",
-      "voice.pipeline"
+      "deliver.pdf",
+      "submission.package",
+      "figure.stats"
     ],
     "GENERAL": [
       "paper.writing",
+      "paper.style",
       "paper.review",
+      "paper.revision",
       "literature.search",
+      "research.design",
+      "citation.audit",
+      "integrity.audit",
+      "deai",
       "figure.data",
       "figure.diagram",
-      "latex.build",
-      "deai",
-      "stats.analysis",
+      "figure.audit",
       "figure.benchmark",
+      "table.build",
       "figure.pipeline",
-      "voice.pipeline"
+      "voice.pipeline",
+      "latex.build",
+      "stats.analysis",
+      "data.prep",
+      "code.dev",
+      "model.build",
+      "deliver.pdf",
+      "deliver.docx",
+      "deliver.xlsx",
+      "deliver.pptx",
+      "paper.reading",
+      "paper.translation",
+      "experiment.log",
+      "submission.package",
+      "figure.stats",
+      "proposal.write"
     ]
   },
   "selection_policy": {
@@ -569,7 +1135,7 @@
     "max_supporting": 4,
     "max_stage_primary": 4,
     "per_capability_primary": 1,
-    "min_score": 3.0,
+    "min_score": 2.5,
     "name_weight": 3.0,
     "description_weight": 1.0,
     "stage_weight": 1.5,
@@ -578,7 +1144,8 @@
     "routing_skills": [
       "mathematical-modeling",
       "mm-iteration-engine"
-    ]
+    ],
+    "specificity_weight": 1.0
   },
-  "_changelog": "1.1.0: 补英文关键词（manuscript/draft/restructure/polishing/search/plotting 等）。原词表几乎只有中文词，导致 nature-* 等英文 description 的 skill 匹配分低于 min_score 被过滤——用户装了 skill 却从不被选中。"
+  "_changelog": "2.1.0: 补 6 个 nature 家族独有职责对应的能力（paper.reading 精读/paper.translation 翻译/experiment.log 实验日志/submission.package 投稿声明/figure.stats 图表统计核查/proposal.write 开题）。原 25 个能力没有这些位置，23 个 nature-* 只能挤进相近能力、被 per_capability_primary=1 挤掉，导致实际只用上 3 个。补的是「能力」不是「给 nature 开后门」。\n2.0.0: 关键词从「任务标题」改为「任务标题 + 词根」双层，修复 plan_for_task 全 0（自然语言描述命中不了完整短语）；新增 code.dev / model.build 两个能力并补全 N4 等空的 stage_capabilities；给 paper.revision 等加 anti_keywords 防跨域错配（原 paper.revision 会命中 nocobase-revision、integrity.audit 会命中市场调研）；按各 skill 真实职责补入 nature-* 家族与 autoresearch 的用词。"
 }

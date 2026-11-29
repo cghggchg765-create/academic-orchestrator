@@ -718,6 +718,70 @@ def check_agents_do_not_declare_agent_tool() -> None:
                   f"并误导 Agent 以为能自行派发。请移除，改用 request-open 开请求单。")
 
 
+def check_skill_routing_taxonomy() -> None:
+    """能力词表的结构完整性与可达性。
+
+    三起真实事故：
+      ① `plan_for_task` 对任何任务返回空（`if name_hits:` 判的是空字符串的命中数）——
+         这类 bug 靠"看代码"发现不了，必须有测试跑一遍真实任务文本；
+      ② `N4` 的 stage_capabilities 是空数组 → 代码节点无路由；
+      ③ 能力定义了但没有任何 skill 命中（空壳能力），或阶段引用了未定义的能力。
+
+    这里只做**结构**校验（能力/阶段引用/关键词非空）；可达性由
+    tests/test_skill_routing.py 用真实 skill 目录验证（需要扫描本机）。
+    """
+    import json as _json
+    tax_path = ROOT / "shared" / "skill-routing" / "capability_taxonomy.json"
+    if not tax_path.is_file():
+        error("shared/skill-routing/capability_taxonomy.json 缺失")
+        return
+    try:
+        tax = _json.loads(tax_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        error(f"capability_taxonomy.json 无法解析: {exc}")
+        return
+
+    caps = tax.get("capabilities") or []
+    if not caps:
+        error("capability_taxonomy.json 未定义任何能力")
+        return
+    ids = [c.get("id") for c in caps]
+    dup = [i for i in set(ids) if ids.count(i) > 1]
+    if dup:
+        error(f"能力 id 重复: {sorted(dup)}")
+    defined = set(ids)
+
+    for cap in caps:
+        cid = cap.get("id") or "?"
+        if not cap.get("keywords"):
+            error(f"能力 {cid} 没有任何 keywords（永远无法被匹配）")
+        if not cap.get("output_kinds"):
+            error(f"能力 {cid} 缺 output_kinds")
+
+    stage_map = tax.get("stage_capabilities") or {}
+    for stage, listed in stage_map.items():
+        if stage.startswith("_"):
+            continue
+        if not listed:
+            # 空阶段 = 该节点完全没有路由（N4 曾经就是这样）
+            error(f"阶段 {stage} 的 stage_capabilities 为空数组——该节点将无任何 skill 路由")
+            continue
+        for cid in listed:
+            if cid not in defined:
+                error(f"阶段 {stage} 引用了未定义的能力 {cid}")
+
+    # 关键节点必须挂上对应能力
+    required = {
+        "N4": "code.dev",      # 代码节点
+        "N6": "figure.data",   # 图表节点
+        "N7": "paper.writing",  # 写作节点
+    }
+    for stage, cap_id in required.items():
+        listed = stage_map.get(stage) or []
+        if cap_id not in listed:
+            error(f"阶段 {stage} 未挂 {cap_id}（该节点的核心职责能力）")
+
+
 def check_plugin_manifest() -> None:
     """插件打包契约：三个兼容清单一致，声明的组件目录存在且计数匹配，命令 frontmatter 合规。"""
     manifests = [ROOT / ".zcode-plugin/plugin.json", ROOT / ".claude-plugin/plugin.json", ROOT / ".codex-plugin/plugin.json"]
@@ -1228,6 +1292,7 @@ def main() -> int:
     check_python_version_claims()
     check_future_annotations()
     check_agents_do_not_declare_agent_tool()
+    check_skill_routing_taxonomy()
     check_no_big_archives_tracked()
     check_naming_redlines()
     check_plugin_manifest()

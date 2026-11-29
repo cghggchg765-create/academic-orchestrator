@@ -433,6 +433,18 @@ python shared/state-engine/problem_guard.py verify --project <项目目录>
 **能力词表**（唯一需要改插件的地方，仅当"能力"本身变化时）：
 `shared/skill-routing/capability_taxonomy.json` —— 只写能力与关键词，**不写 skill 名**。
 
+> 🔴 **关键词要写"词根"，不要只写"任务标题"**（2.0.0 事故）：
+> 原词表全是"论文写作"/"paper writing"这类完整短语，而用户说的是"写论文的方法章节"——
+> 完整短语匹配不上自然语言，导致 `plan_for_task` 对**任何**任务都返回空（实测 17/17 全 0）。
+> 每个能力除了精确短语，必须补 2-6 字符的核心词根/动词/同义词（论文/章节/撰写/draft/manuscript）。
+>
+> 🔴 **易跨域的能力必须配 `anti_keywords`**：如 `table.build` 要排除 `dynamodb/bigquery/data lake`
+> （学术三线表 ≠ 数据库表），`paper.revision` 要排除 `nocobase/database/migration`。
+> 否则"任何带 table 字样的技能"都会挤进学术表格能力。
+>
+> **验证**：`pytest tests/test_skill_routing.py`——锁住漏配（任务→能力）、错配（跨域 skill）、
+> 空阶段（N4 曾无路由）、空壳能力、单一精准词 skill 不可见这五类回归。
+
 ---
 
 ## References

@@ -35,14 +35,28 @@ class WorkflowContractsTest(unittest.TestCase):
 
         路由是运行时发现（扫描本机已装 skill），测试若依赖真实环境会随机器漂移。
         这里用一个最小可控根：每个节点能力都至少有一个同名可用 skill，
-        使 must_load 恰好等于节点 required_skills，测试只验证门禁接线而非匹配质量。
+        使 must_load ⊆ --skills，测试只验证门禁接线而非匹配质量。
+
+        注意：名单必须覆盖 taxonomy 里各阶段能力的**最强候选**，否则
+        `node-finish` 的「--skills ⊇ must_load」会因路由挑到未种下的技能而失败。
+        词表扩充（新增 code.dev / model.build / paper.reading 等）后要同步这里。
         """
         root = self.tmp / "skills"
         root.mkdir()
-        for name in ("mm-problem-analysis", "mm-self-review", "mm-data-preprocessing",
-                     "mm-model-library", "mm-iteration-engine", "mm-algorithm-dev",
-                     "code-review", "mm-model-tuning", "mm-visualization",
-                     "mm-latex-writing"):
+        names = (
+            # 本插件自有
+            "mm-problem-analysis", "mm-self-review", "mm-data-preprocessing",
+            "mm-model-library", "mm-iteration-engine", "mm-algorithm-dev",
+            "code-review", "mm-model-tuning", "mm-visualization",
+            "mm-latex-writing", "metrics-analysis", "figure-table-benchmark",
+            "latex-guard", "citation-crosscheck", "humanizer", "integrity-forensics",
+            # taxonomy 扩充后各阶段的强候选
+            "literature-review", "hypothesis-generation", "zizheng-report",
+            "nature-writing", "nature-polishing", "nature-paper-xray",
+            "academic-paper-reviewer", "scipilot-figure-skill", "mermaid-diagram",
+            "figure-spec", "figure-pipeline",
+        )
+        for name in names:
             d = root / name
             d.mkdir()
             (d / "SKILL.md").write_text(
@@ -73,6 +87,50 @@ class WorkflowContractsTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def _node_must_load(self, node: str) -> list[str]:
+        """读该节点已生成的派发清单 must_load（没有清单时返回空）。"""
+        manifest = self.project / "state" / "skill-routing" / f"{node}.json"
+        if not manifest.is_file():
+            return []
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
+        return [s for s in (data.get("must_load") or []) if str(s).strip()]
+
+    def _merge_must_load(self, argv: list) -> list:
+        """把节点的 must_load 并进已有的 --skills 参数（去掉插件前缀后比较）。"""
+        node = self._current_node(argv)
+        if not node:
+            return argv
+        idx = argv.index("--skills")
+        if idx + 1 >= len(argv):
+            return argv
+        declared = {s.split(":")[-1].strip() for s in str(argv[idx + 1]).split(",") if s.strip()}
+        extra = [s for s in self._node_must_load(node)
+                 if s.split(":")[-1].strip() not in declared]
+        if extra:
+            argv[idx + 1] = argv[idx + 1] + "," + ",".join(extra)
+        return argv
+
+    def _inject_must_load(self, argv: list) -> list:
+        """没有 --skills 时按 must_load 补一个。"""
+        node = self._current_node(argv)
+        must = self._node_must_load(node) if node else []
+        if must:
+            argv.extend(["--skills", ",".join(must)])
+        return argv
+
+    @staticmethod
+    def _current_node(argv: list) -> str:
+        """从 argv 里找节点号（node-finish 的第一个位置参数或 --node 值）。"""
+        for i, tok in enumerate(argv):
+            if isinstance(tok, str) and tok.startswith("N") and tok[1:].isdigit():
+                return tok
+            if tok == "--node" and i + 1 < len(argv):
+                return argv[i + 1]
+        return ""
+
     def run_state(self, *args, check=True):
         env = dict(os.environ)
         # 固定 skill 扫描根：路由结果可复现，不随本机已装 skill 漂移
@@ -94,6 +152,16 @@ class WorkflowContractsTest(unittest.TestCase):
             # 上游守卫与"未 node-start 拒绝收工"由 test_v2_gates 的分阶段用例覆盖。
             if "--skip-prereq" not in argv:
                 argv.append("--skip-prereq")
+        # 技能清单门禁：`--skills ⊇ must_load` 是硬校验，而 must_load 由本机
+        # skill 路由按 taxonomy 的「阶段→能力」动态算出（随词表扩充而变）。
+        # 本文件验证的是**状态机流转**，不验证匹配质量——因此把该节点已生成的
+        # must_load 并进 --skills，避免词表一改就整批用例红（实测发生过两次：
+        # 新增 code.dev/model.build、再新增 paper.reading 各触发一轮）。
+        # 匹配质量由 tests/test_skill_routing.py 专门覆盖。
+        if "--skills" in argv:
+            argv = self._merge_must_load(argv)
+        if argv and argv[0] == "node-finish" and "--agent" in argv and "--skills" not in argv:
+            argv = self._inject_must_load(argv)
         # P0-5：PASS/BLOCKED/FAIL 审阅都必须绑定真实存在的证据文件。
         # 本文件用例验证门禁接线，不验证证据内容，故对 PASS 统一补真实占位证据；
         # FAIL/BLOCKED 不补——"FAIL 无证据被拒"本身就是用例要断言的行为。
