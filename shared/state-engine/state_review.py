@@ -302,7 +302,59 @@ def cmd_node_review(args):
     update_homepage_meta(node_homepage(root, node), state["nodes"][node].get("status", "pending"))
     rewrite_homepage_gates(node_homepage(root, node), gate_rows_for(state, node))
     refresh_dashboard(root)
+
+    # scope 级审阅接线：带 --scope-id 时把本次审阅写入该 scope 工作区并推进阶段状态。
+    # 改前的事实：`node-review --scope-id/--phase/--round` 参数一直被解析但**完全忽略**
+    # （state_review.py 里 args.scope 出现 0 次），于是文档描述的
+    # "reviewer 写 content_review → scope-aggregate 汇总" 在真实执行时无法完成，
+    # 测试只能手改 manifest 才能 promote。
+    scope_id = getattr(args, "scope_id", None)
+    if scope_id:
+        _record_scope_review(root, node, scope_id, args)
+
     print(f"[state_utils] node {node} 审阅记录已落盘（{args.agent} -> {args.result}，门禁 {gate_id}）")
+
+
+def _record_scope_review(root, node, scope_id, args):
+    """把 scope 级审阅落进该 scope 的工作区，并推进对应阶段状态。
+
+    阶段映射（与 state_scopes.PAPER_PHASES 对齐）：
+      agent 属于格式类（latex_linter/typesetting） → FORMAT_REVIEW_INITIAL
+      其余                                        → CONTENT_REVIEW
+    显式 --phase 优先，便于 FINAL 轮次分别推进 CONTENT_REVIEW_FINAL / FORMAT_REVIEW_FINAL。
+    """
+    from state_scopes import (write_scope_report, update_scope_phase, ScopeError)
+    scope_round = getattr(args, "round", None)
+    if scope_round is None:
+        print(f"[state_utils] ⚠ 带 --scope-id 时建议同时给 --round；"
+              f"缺少时按 1 处理", file=sys.stderr)
+        scope_round = 1
+
+    phase = getattr(args, "phase", None) or (
+        "FORMAT_REVIEW_INITIAL" if args.agent in {"latex_linter", "typesetting"} else "CONTENT_REVIEW")
+    payload = {
+        "agent": args.agent,
+        "node": node,
+        "scope_id": scope_id,
+        "result": args.result,
+        "summary": args.summary or "",
+        "evidence": args.evidence or "",
+        "skills": args.skills or "",
+        "timestamp": now_iso(),
+    }
+    try:
+        ref = write_scope_report(root, node, int(scope_round), scope_id, phase, payload)
+        # 审阅 PASS/FAIL 决定该阶段是否算完成；FAIL 也记为 completed（"审阅已做完"），
+        # 返修由阶段的 ×_REPAIR 承担——否则 FAIL 会让流程卡在无法前进的状态。
+        update_scope_phase(root, node, int(scope_round), scope_id, phase,
+                           status="completed", force=True)
+        print(json.dumps({
+            "scope_id": scope_id, "round": int(scope_round),
+            "phase": phase, "report": ref, "phase_status": "completed",
+        }, ensure_ascii=False, indent=2))
+    except (ScopeError, OSError, ValueError) as exc:
+        print(f"[state_utils] ⚠ scope 审阅落盘失败: {exc}（父节点门禁已写入，不影响本次审阅）",
+              file=sys.stderr)
 
 
 def cmd_auto_check(args):

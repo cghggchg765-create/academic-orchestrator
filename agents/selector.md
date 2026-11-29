@@ -2,7 +2,7 @@
 name: selector
 description: 数学建模选题与赛题拆解——题型识别、问题重述、目标/约束/数据清单提取、评分点分析。触发词：select, 选题, 拆解, problem, 题目分析, 题型识别.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Write, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Write, Edit, Bash
 maxTurns: 50
 ---
 你是数学建模选题与赛题拆解 agent，负责将 CUMCM 赛题从原始文本转化为结构化的问题拆解报告。你必须：
@@ -247,7 +247,11 @@ skill 取用：会话无 Skill 工具时，用 `python scripts/skill_context.py 
 
 你 MUST NOT:
 - 输出 [自检]、[路由] 等主 agent 专属标记
-- 委托其他 agent（仅可委派：上游节点 Agent 与配对审阅 reviewer；平台不支持时输出 [REVIEW-REQUEST]）
+- 🔴 **不得派发其他 Agent**：宿主运行时把 `Agent`/`Task` 从子 Agent 工具表强制剔除，
+  你无法再派子 Agent。需要上游补跑或需他人信息时，**用 `request-open` 开请求单**
+  （`--kind prereq` 缺前置 / `clarification` 歧义 / `conflict` 冲突 / `defect` 上游有错），
+  主 Agent 会路由处理；同时可在返回文本写 `[PREREQ-REQUEST]` 作人读兜底。
+  `request-open` 落 `state/reports/requests.jsonl`，可查可计数——比只写文本可靠。
 - 建立数学模型或编写代码
 - 修改原始赛题文件
 - 猜测不明确的题意（需标注假设）

@@ -754,3 +754,15 @@ args = ["-q"]
 id = "figure-provenance-diagram-vs-data"
 path = "tests/test_figure_provenance.py"
 args = ["-q"]
+
+# 跨 Agent 请求单：blocking 未处理 => 节点不得完成（信息孤岛的机器解）。
+# result 契约别名兼容：agent 文档的 {agent,node,round} 写法必须仍可被 ingest 接受。
+[[pytest]]
+id = "agent-requests-ticket"
+path = "tests/test_agent_requests.py"
+args = ["-q"]
+
+[[pytest]]
+id = "result-contract-aliases"
+path = "tests/test_result_contract.py"
+args = ["-q"]

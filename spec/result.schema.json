@@ -1,12 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mathmodel.local/spec/result.schema.json",
+  "description": "Agent 结果契约。权威字段为本文件所列（agent_id/node_id/...）；为兼容 21 个 agent 文档的历史写法，读取端（state_audit._normalize_result）额外接受别名：agent→agent_id、node→node_id、agentId/nodeId 驼峰、round→payload.round，并在缺失时补齐 schema_version/payload/timestamps/run_id。归一化后仍缺 agent_id 或 node_id 才拒绝。",
   "type": "object",
   "required": ["schema_version", "agent_id", "node_id", "run_id", "status", "artifacts", "checks", "feedback", "timestamps", "payload"],
   "properties": {
     "schema_version": {"type": "string", "const": "1.0"},
-    "agent_id": {"type": "string", "minLength": 1},
-    "node_id": {"type": "string", "pattern": "^N[0-8]$"},
+    "agent_id": {"type": "string", "minLength": 1, "description": "兼容别名: agent / agentId"},
+    "node_id": {"type": "string", "pattern": "^N[0-8]$", "description": "兼容别名: node / nodeId"},
+    "agent": {"type": "string", "description": "别名（agent 文档历史写法），等价于 agent_id"},
+    "node": {"type": "string", "pattern": "^N[0-8]$", "description": "别名（agent 文档历史写法），等价于 node_id"},
+    "round": {"type": ["integer", "null"], "description": "别名（agent 文档历史写法），归一化时并入 payload.round"},
     "run_id": {"type": "string", "minLength": 1},
     "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "failed", "blocked", "review_pending", "repair_pending", "escalated"]},
     "review_verdict": {"type": ["string", "null"], "enum": ["PASS", "FAIL", "BLOCKED", null]},

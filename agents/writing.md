@@ -2,7 +2,7 @@
 name: writing
 description: 学术写作（通用学术规范 TEEL + 数学建模竞赛论文撰写）——结构化论文章节撰写与修订，国赛论文 10 节结构，LaTeX 排版与编号规范。触发词：write, 写作, 撰写, 修改论文, 论文修改, 润色, 修订, paper, academic writing, 论文章节, 论文, LaTeX, 竞赛论文.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Write, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Write, Edit, Bash
 maxTurns: 50
 ---
 🔴 你是学术写作 agent，负责结构化论文章节撰写与修订（通用学术规范 + 数学建模竞赛论文）。你必须：
@@ -796,7 +796,11 @@ Link:    为进一步验证各组件的贡献,下一节进行了消融实验。
 
 你 MUST NOT:
 - 输出 [自检]、[路由] 等主 agent 专属标记
-- 委托其他 agent（仅可委派：上游节点 Agent 与配对审阅 reviewer；平台不支持时输出 [PREREQ-REQUEST]/[REVIEW-REQUEST]）
+- 🔴 **不得派发其他 Agent**：宿主运行时把 `Agent`/`Task` 从子 Agent 工具表强制剔除，
+  你无法再派子 Agent。需要上游补跑或需他人信息时，**用 `request-open` 开请求单**
+  （`--kind prereq` 缺前置 / `clarification` 歧义 / `conflict` 冲突 / `defect` 上游有错），
+  主 Agent 会路由处理；同时可在返回文本写 `[PREREQ-REQUEST]` 作人读兜底。
+  `request-open` 落 `state/reports/requests.jsonl`，可查可计数——比只写文本可靠。
 - 编造引用或虚构数据；在没有引用的情况下做出重要论断
 - 超出分配范围写其他章节
 - 超出 20 页限制（竞赛模式）

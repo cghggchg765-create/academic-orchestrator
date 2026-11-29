@@ -159,7 +159,9 @@ def require_completion_allowed(root, node, *, skills=None, allow_no_start=False,
             + "\n  逐条修完后重跑本命令；全绿才会写 completed。"
         )
 
-    # 交付物（checkpoint + 真实产物）——复用 node 模块，避免逻辑重复
+    # 交付物（checkpoint + 真实产物）——复用 node 模块，避免逻辑重复。
+    # 注：require_node_deliverables 内部已包含 blocking 请求单校验
+    # （`--skip-prereq` 等分支也走它），此处不再重复调用，避免同一问题报两遍。
     from state_nodes import require_node_deliverables
     require_node_deliverables(root, node, allow_empty=allow_empty,
                               allow_no_checkpoint=allow_no_checkpoint)

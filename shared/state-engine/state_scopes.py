@@ -964,6 +964,35 @@ def cmd_scope_plan(args: Any) -> None:
     print(json.dumps(plan, ensure_ascii=False, indent=2, sort_keys=True))
 
 
+def cmd_scope_phase(args: Any) -> None:
+    """推进某个 scope 的阶段状态（scope 审阅闭环的机器写入路径）。
+
+    改前的事实：`update_scope_phase()` 早已存在（本文件 :612），但**没有任何 CLI
+    调用它**——只有 round-score/round-decide 内部推进 SCORE/DECIDE。于是文档描述的
+    "reviewer 写 content_review → latex_linter 写 format_review → scope-aggregate 汇总"
+    在真实执行时无法完成，测试只能手改 manifest 才能 promote。
+
+    本命令把那条缺失的写入路径补上，并复用 update_scope_phase 的阶段顺序守卫
+    （FORWARD 阶段未完成时禁止跳级，`--force` 才可绕过并留痕）。
+    """
+    try:
+        manifest = update_scope_phase(
+            os.path.abspath(args.dir), args.node, int(args.round), args.scope_id,
+            args.phase, status=args.status,
+            force=bool(getattr(args, "force", False)),
+        )
+    except (ScopeError, OSError, ValueError) as exc:
+        _scope_error(exc)
+    print(json.dumps({
+        "node": args.node,
+        "round": int(args.round),
+        "scope_id": args.scope_id,
+        "phase": manifest.get("phase"),
+        "status": manifest.get("status"),
+        "phase_status": manifest.get("phase_status"),
+    }, ensure_ascii=False, indent=2, sort_keys=True))
+
+
 def cmd_scope_aggregate(args: Any) -> None:
     try:
         plan = aggregate_scopes(os.path.abspath(args.dir), args.node, args.round,
@@ -986,5 +1015,5 @@ __all__ = [
     "ScopeError", "SCOPED_NODES", "CODE_NODES", "COMMON_PHASES", "PAPER_PHASES", "REQUIRED_PHASES", "ALL_PHASES", "required_phases_for",
     "safe_scope_id", "safe_repo_relative", "discover_scopes", "plan_scopes",
     "update_scope_phase", "write_scope_report", "record_empty_return", "aggregate_scopes", "promote_scopes", "cmd_scope_plan",
-    "cmd_scope_aggregate", "cmd_scope_promote", "utc_now",
+    "cmd_scope_aggregate", "cmd_scope_promote", "cmd_scope_phase", "utc_now",
 ]

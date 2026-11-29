@@ -464,6 +464,12 @@ def require_node_deliverables(root, node, allow_empty=False, allow_no_checkpoint
                 f"开工后仅删掉模板同样不算产出。\n"
                 f"  先用 node-log 记录进展、checkpoint 落快照，再重跑本命令。"
             )
+    # 跨 Agent 请求单：本节点开出的 blocking 请求必须处理掉。
+    # 挂在这里（而不是只在 require_completion_allowed 里）是因为 `--skip-prereq`
+    # 与 `--allow-*` 各走一条分支、都会调用本函数；请求未处理是门禁判据而非前置，
+    # 不随任何 skip/allow 开关放宽——否则"开单也没用，不如自己猜"，孤岛问题原样回归。
+    from state_requests import require_requests_resolved
+    require_requests_resolved(root, node)
 
 
 def cmd_node_skip(args):

@@ -230,7 +230,7 @@ python state/orchestrator_runtime.py --plan-iteration N4 --dir . --git
 
 **安装到 Agent 工具**（两种标准方式，任选其一）：
 
-1. **插件方式（推荐，一次加载全部组件）**：本仓库即标准插件包——`.zcode-plugin/plugin.json`（另附 `.claude-plugin/`、`.codex-plugin/` 兼容清单）声明全部组件：`skills`（23 个 Skill，含 11 个 mm-* 建模专项 + 编排协议 + 图表对标 + 去AI化 + LaTeX 质检 + 路由层）、`agents`（21 个 Agent 定义：8 建模节点执行 + 3 专用审阅（含图表对标）+ 学术支撑）、`commands`（7 个：`/mm` 主线 6 个 + `/academic-update` 上游更新检查）；项目文档（README、docs/、CHANGELOG、CONTRIBUTING、SECURITY）随包携带。
+1. **插件方式（推荐，一次加载全部组件）**：本仓库即标准插件包——`.zcode-plugin/plugin.json`（另附 `.claude-plugin/`、`.codex-plugin/` 兼容清单）声明全部组件：`skills`（25 个 Skill，含 11 个 mm-* 建模专项 + 编排协议 + 图表对标 + 去AI化 + LaTeX 质检 + 路由层）、`agents`（21 个 Agent 定义：8 建模节点执行 + 3 专用审阅（含图表对标）+ 学术支撑）、`commands`（7 个：`/mm` 主线 6 个 + `/academic-update` 上游更新检查）；项目文档（README、docs/、CHANGELOG、CONTRIBUTING、SECURITY）随包携带。
 
    - **安装**：ZCode **Settings → Plugin Management → Discover** → 添加本地目录（本仓库路径）或 Git URL → 安装并启用；
    - **本地插件市场（推荐本仓库）**：本仓库根已内置 `marketplace.json`（官方本地市场清单）。在 **设置 → 插件 → 右上角 创建 → 添加插件市场**，填本仓库目录（如 `F:\deskop\mm`）或拖入文件夹 → 校验通过后插件出现在「个人」分段 → 安装并启用 `academic-orchestrator`；

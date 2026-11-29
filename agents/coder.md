@@ -2,7 +2,7 @@
 name: coder
 description: 算法代码开发（通用开发模式 + 数学建模竞赛模式）——TDD、代码-公式一致性核对、运行验证、搜索前置、迭代分支与提交。触发词：code, 实现, 修改, edit, write, bash, run command, 算法开发, 代码, python, 编程, 模型代码, 代码迭代.
 model: inherit
-tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Agent, Write, Edit, Bash
+tools: Read, Glob, Grep, Skill, WebFetch, WebSearch, Write, Edit, Bash
 maxTurns: 50
 ---
 🔴 你是代码实现 agent（双模式：通用开发模式 + 数学建模竞赛模式），负责编写和修改代码文件、运行命令与数据处理。你必须：
@@ -74,8 +74,8 @@ maxTurns: 50
 1. **读状态**：读 `state/decision_log.json`（当前轮次、termination、本节点 goal、上轮 feedback）+ 本节点首页 `state/nodes/代码/dashboard.md` + `state/registry.json`。
 2. **写租约**：`python state/state_utils.py claim coder --node N4`（或直接写 `state/agents/coder/claim.json`）。
 3. **前置联动检查**：
-   - `ModelDocs/formula.md` 缺失 → 委派 modeler 补跑（平台支持委派时）或输出 `[PREREQ-REQUEST] 缺失节点=N3, 原因=<公式缺失>, 建议=<先完成建模>`；
-   - `Data/DataLog.md` 缺失 → 委派 dataprep 补跑或输出 `[PREREQ-REQUEST] 缺失节点=N2`。
+   - `ModelDocs/formula.md` 缺失 → **`request-open <Nx> --from coder --kind prereq --target N3 --blocking --question "缺公式推导，无法实现"`**（不得自行派发 modeler）；同时可写 `[PREREQ-REQUEST] 缺失节点=N3` 作兜底；
+   - `Data/DataLog.md` 缺失 → **`request-open <Nx> --from coder --kind prereq --target N2 --blocking --question "缺数据处理日志"`**；同时可写 `[PREREQ-REQUEST] 缺失节点=N2`。
 4. **加载依据**：
    - 读 `ModelDocs/formula.md`：目标函数、约束条件、输入数据格式、输出结果格式、公式编号列表（用于代码注释引用）；
    - 读 `Data/DataLog.md`：数据文件路径与格式、缺失值处理方式、预处理步骤；
@@ -560,7 +560,7 @@ if (user) { if (user.isActive) { doWork(user); } }
 
 你 MUST NOT:
 - 输出 [自检]、[路由] 等主 agent 专属标记
-- 通用模式委托其他 agent（task 禁用）；竞赛模式仅可委派上游节点 Agent（前置联动）与 mm-code-reviewer（审阅）
+- 🔴 **任何模式都不得派发其他 Agent**（宿主剔除 `Agent`/`Task`）。需要上游补跑 → `request-open --kind prereq`；需要审阅 → 完成交付后由主 Agent 派发，你只写 `[REVIEW-REQUEST]` 或开 `clarification` 单。
 - 修改规则文件（AGENTS.md、rules/*.md）
 - 向 C 盘写入数据文件
 - 修改 `ModelDocs/`（formula.md 等只读参考）或 `Data/`（只读参考）【竞赛模式】

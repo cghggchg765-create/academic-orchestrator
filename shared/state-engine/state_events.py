@@ -737,19 +737,59 @@ def record_correction_acks_from_result(root, result):
     return accepted, errors
 
 
+def _dispatch_claim_conflicts(root, node, agent_id):
+    """该节点是否已被**其他 agent** 的有效租约占用（dispatch-start 的前置校验）。
+
+    此前"派发前检查 claim 租约"只是文档约定：`_active_claims_for_node` 的唯一
+    调用点是 claim 命令本身，dispatch-start/node-start/round-start 都不查。
+    结果同一节点可被两个 agent 同时"派发"，防重复派发形同虚设。
+    """
+    try:
+        from state_search import _active_claims_for_node
+    except ImportError:
+        return []
+    conflicts = []
+    for holder in _active_claims_for_node(root, node) or []:
+        # _active_claims_for_node 返回的键是 "agent"（不是 "agent_id"），
+        # 兜底再读一次 agent_id 以防将来改名。
+        holder_id = None
+        if isinstance(holder, dict):
+            holder_id = holder.get("agent") or holder.get("agent_id")
+        elif holder:
+            holder_id = str(holder)
+        if holder_id and holder_id != agent_id:
+            conflicts.append({
+                "node": node,
+                "held_by": holder_id,
+                "claimed_at": (holder.get("claimed_at") if isinstance(holder, dict) else None),
+                "reason": f"节点 {node} 已有其他 Agent 的有效租约（{holder_id}）；"
+                          f"同一节点不得重复派发。确需接管请先让其 release，或等 TTL 过期。",
+            })
+    return conflicts
+
+
 def write_conflicts(root):
     """并行写入冲突检测：同时 running 的两个派发声明了同一写入目标。
 
     依据（academic-orchestration「互斥规则」）：同一业务文件只允许一个写入者。
     派发时用 ``dispatch-start --writes <path>`` 声明该 Agent 的写入目标，此函数把
     running 句柄两两比对写入集合（目录写目标按前缀判定，文件目标按等值判定）。
+
+    同节点也参与比对（改前是显式跳过）：N7/N8 的章节级 scope 并行写是常态，
+    而"同节点不同 scope 写同一文件"恰恰最容易发生（比如两个 scope 都改 main.tex）。
+    改前假定 claim 会拦，但 claim 从未在派发环节被检查——等于完全无检测。
+    现在同节点但 scope_id 不同的句柄也比对；同节点同 scope 才算"同一任务重入"，
+    由 claim + dispatch 重派拒绝处理。
     """
     records = [r for r in dispatch_records(root) if (r.get("status") or "running") == "running"]
     conflicts = []
     for i, first in enumerate(records):
         for second in records[i + 1:]:
-            if first.get("node") == second.get("node"):
-                # 同节点双写：由 claim 租约负责拦截；这里只报不同节点的文件重叠
+            same_node = first.get("node") == second.get("node")
+            same_scope = (first.get("scope_id") or "") == (second.get("scope_id") or "")
+            if same_node and same_scope:
+                # 同节点同 scope = 同一任务的重复派发，由 dispatch-start 的
+                # "已存在 running 句柄"拒绝 + claim 租约负责，这里不重复报
                 continue
             overlaps = []
             for a in (first.get("writes") or []):
@@ -760,8 +800,10 @@ def write_conflicts(root):
                 conflicts.append({
                     "agents": [first.get("agentId"), second.get("agentId")],
                     "nodes": [first.get("node"), second.get("node")],
+                    "scopes": [first.get("scope_id"), second.get("scope_id")],
                     "overlaps": overlaps,
-                    "reason": "两个并行 Agent 声明了同一写入目标（违反「同一业务文件只允许一个写入者」）",
+                    "reason": "两个并行 Agent 声明了同一写入目标（违反「同一业务文件只允许一个写入者」）"
+                              + ("（同节点不同 scope 也必须互斥）" if same_node else ""),
                 })
     return conflicts
 
@@ -824,6 +866,11 @@ def close_dispatch_from_result(root, result):
 
     这样 dispatch.json 的生命周期有明确的责任人（主 Agent 的回收入口），
     不会因为"忘了 dispatch-close"而永久停在 running 被误判僵尸。
+
+    回收时比对 `dispatch.must_load` 与 result 声明的已读技能：派发时写了 must_load
+    却从不比对，是"死字段"——技能覆盖校验只读 `state/skill-routing/<node>.json`，
+    于是 dispatch 自己那份清单始终没人看。这里补上回收侧比对，缺失记入 close_note
+    （不阻断：真正硬校验在 result-validate 的 skill_coverage）。**workers**
     """
     agent_id = str(result.get("agent_id") or "").strip()
     if not agent_id:
@@ -833,9 +880,31 @@ def close_dispatch_from_result(root, result):
         return None
     artifacts = [a.get("path") for a in (result.get("validated_artifacts") or [])
                  if isinstance(a, dict) and a.get("path")]
-    return close_dispatch(root, agent_id, "done",
-                          note=f"result-ingest 回收（run_id={result.get('run_id')}）",
+    note = f"result-ingest 回收（run_id={result.get('run_id')}）"
+    # must_load 回收比对（死字段修复）
+    must_load = [str(s).strip() for s in (dispatch.get("must_load") or []) if str(s).strip()]
+    if must_load:
+        declared = []
+        for key in ("skills_read", "read_skills"):
+            raw = result.get(key)
+            if isinstance(raw, list):
+                declared.extend(str(s).strip() for s in raw)
+            elif isinstance(raw, str):
+                declared.extend(s.strip() for s in raw.split(","))
+        declared_set = {_skill_basename(s) for s in declared if s}
+        missing = [s for s in must_load if _skill_basename(s) not in declared_set]
+        if missing:
+            note += f"；⚠ must_load 未声明已读: {', '.join(missing)}"
+    return close_dispatch(root, agent_id, "done", note=note,
                           artifacts=artifacts, source="result-ingest")
+
+
+def _skill_basename(skill):
+    """技能名归一化（去掉插件前缀，便于 must_load 与 skills_read 比对）。"""
+    text = str(skill or "").strip()
+    if ":" in text:
+        text = text.split(":")[-1]
+    return text.strip().lower()
 
 
 def dispatch_summary(root):
@@ -906,10 +975,18 @@ def cmd_dispatch_start(args):
                      f"{existing.get('started_at')}）。如确认原 Agent 已失联，用 --force 接管。")
     must_load = [s.strip() for s in str(getattr(args, "must_load", "") or "").split(",") if s.strip()]
     writes = [s.strip().replace("\\", "/") for s in str(getattr(args, "writes", "") or "").split(",") if s.strip()]
+    scope_id = str(getattr(args, "scope_id", "") or "").strip() or None
+
+    # claim 租约前置校验：文档一直写"派发前检查 claim.json 防重复派发"，但此前
+    # 只有 claim 命令自己检查，dispatch-start/node-start/round-start 都不查——
+    # 于是"防重复派发"是纸面约定。这里补上真实的拦截点。
+    claim_conflicts = _dispatch_claim_conflicts(root, args.node, agent_id)
+
     record = {
         "agentId": agent_id,
         "node": args.node,
         "round": getattr(args, "round", None),
+        "scope_id": scope_id,
         "started_at": ts,
         "last_activity_at": ts,
         "last_activity_source": "dispatch-start",
@@ -935,12 +1012,14 @@ def cmd_dispatch_start(args):
         "agentId": agent_id,
         "node": record["node"],
         "round": record["round"],
+        "scope_id": scope_id,
         "status": record["status"],
         "must_load": must_load,
         "writes": writes,
         "ttl_s": ttl,
         "path": os.path.relpath(dispatch_file(root, agent_id), root).replace("\\", "/"),
         "write_conflicts": other_conflicts,
+        "claim_conflicts": claim_conflicts,
         "hint": "子 Agent 完成时调用 dispatch-close <agentId> --status done --artifact <产物路径>；"
                 "主 Agent 回收时据此核对产物哈希",
     }, ensure_ascii=False, indent=2))

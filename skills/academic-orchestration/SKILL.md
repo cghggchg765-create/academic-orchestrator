@@ -612,7 +612,7 @@ python scripts/skill_context.py --name code-review --resolve-only
 ```
 Agent(subagent_type=<executor>, prompt=<含 must_load 的派发包>, run_in_background=true)
   → 返回 {status:"async_launched", agentId, outputFile}
-  → 立即登记（落 state/agents/dispatch/<agentId>.json）：
+  → 立即登记（落 state/agents/<agentId>/dispatch.json）：
     python state/state_utils.py dispatch-start <agentId> --node <Nx> \
       --must-load "<逗号分隔技能清单>" [--round <n>] [--writes "Code/Q1,ResultFigures/"]
 ```
@@ -715,6 +715,59 @@ B1 门禁只校验**本节点**的纠正闭环（B1 在 N6/N7/N8 三处触发，
 `result-ingest` 写 N8 completed 时也校验同一闭环，且**不受 `--skip-prereq` 放宽**（它是门禁判据本身）。
 
 查看现状：`python state/state_utils.py correction-list [--node <Nx>]`。
+
+### D2. 跨 Agent 请求单（信息孤岛的机器解，2.0.1 新增）
+
+> 为什么需要这一层：宿主运行时**禁止子 Agent 再派子 Agent**，也没有消息总线/共享内存；
+> `RespondToCoordinator` 的投递结果插件**读不到**。原实现只靠子 Agent 在返回文本里写
+> `[PREREQ-REQUEST]`，再由主 Agent"读到并记住"转派——漏读即成孤岛，且无从审计。
+> 请求单把这件事变成**工单**：可查、可计数、可阻断。
+
+**子 Agent 侧（需要别人补前置/给口径/裁决冲突时）**：
+
+```
+python state/state_utils.py request-open <Nx> \
+  --from <自己的 agent 名> \
+  --kind <prereq|clarification|conflict|defect> \
+  --target <要谁回答：N3 / modeler / main> \
+  --question "<具体到可回答>" \
+  [--evidence "<已查过的路径>"] [--blocking] [--scope-id <id>]
+```
+
+| kind | 含义 | 主 Agent 该做的 |
+|---|---|---|
+| `prereq` | 缺前置产物/假设（自动附缺失前置链） | 转派上游 Agent 补跑，或向用户确认 |
+| `clarification` | 需求/口径有歧义 | 自己裁决或问用户 |
+| `conflict` | 与兄弟分支或既有产物冲突 | 裁决并 `correction-add` 通知相关方 |
+| `defect` | 发现上游产物有错 | 判断是否 `cascade-invalidate` |
+
+**`--blocking` 的语义（关键）**：`blocking=true` 时该节点**无法完成**——
+`node-finish` / `result-ingest` / `round-decide` / `scope-promote` 都会拒绝，
+直到 `request-answer` 或 `request-close`。不随 `--skip-prereq` / `--allow-*` 放宽（它是门禁判据）。
+只有确实"没有这个答复就做不下去"才用；普通疑问用非 blocking。
+
+**主 Agent 侧（每轮派发后、回收结果前必须扫一遍）**：
+
+```
+python state/state_utils.py request-list                    # 默认只看 open
+python state/state_utils.py request-list --blocking          # 只看会阻断的
+python state/state_utils.py request-answer <id> --by <agent|main-agent> \
+  --answer "<实际答复>" [--evidence <依据路径>]
+python state/state_utils.py request-close <id> --reason "<为何无法/无需回答>"
+```
+
+- `request-answer`：转述上游 Agent 的答复时 `--by` 写上游名（留痕能追到来源）；
+- `request-close`：**不是"忽略"**，是显式裁决——请求方据此调整方案，且 A3/审计能看到理由；
+- `project-audit` 输出 `requests` 段：`open_blocking > 0` 报 `REQUEST_BLOCKING`（硬问题），
+  `stale > 0`（开单超 24h 未处理）报"请求单滞留"（提示主 Agent 漏读）。
+
+**与旧文本信号的关系**：`[PREREQ-REQUEST]` / `[REVIEW-REQUEST]` / `[ESCALATE]` 仍有效，
+但只作**人读兜底**。`result-ingest` 会自动扫 `result.feedback[].message` 与
+`payload.summary/notes`，把这类信号转成请求单（幂等，同内容不重复开单）。
+新代码请直接调 `request-open`——机器路径优先。
+
+**落盘**：`state/reports/requests.jsonl` + `request-answers.jsonl`（均为哈希链，
+与 `corrections.jsonl` 同构，事后改写会被 A3 判 `CORRECTION_LEDGER_TAMPERED` 同级问题）。
 
 ### E. 回收与合并
 

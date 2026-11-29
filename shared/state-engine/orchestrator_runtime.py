@@ -189,11 +189,19 @@ def build_task(project: str | Path, node_id: str, run_id: str | None = None, mod
     return result
 
 
-def request_prerequisite(project: str | Path, node_id: str) -> dict[str, Any]:
+def prerequisite_chain(project: str | Path, node_id: str) -> dict[str, Any]:
+    """返回某节点的缺失前置链与逐项任务模板（供请求单/交接单引用）。
+
+    历史：原名 `request_prerequisite`，零调用方（纯死接口）。现在由
+    `state_requests.request-open --suggest-prereq` 消费——子 Agent 报"缺前置"时
+    可直接带上这条链，主 Agent 不用自己推导该找谁。
+    """
     task = build_task(project, node_id)
     missing = task["missing_prerequisites"]
-    return {"type": "prerequisite_request", "target_node": node_id, "chain": [*missing, node_id],
-            "reason": "上游门禁或节点状态未完成", "tasks": [build_task(project, n, mode="prerequisite") for n in missing]}
+    return {"type": "prerequisite_chain", "target_node": node_id,
+            "chain": [*missing, node_id],
+            "reason": "上游门禁或节点状态未完成",
+            "tasks": [build_task(project, n, mode="prerequisite") for n in missing]}
 
 
 def resume(project: str | Path) -> dict[str, Any]:

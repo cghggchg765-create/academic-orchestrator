@@ -692,6 +692,32 @@ def check_future_annotations() -> None:
               f"（Python < 3.10 import 即 TypeError）")
 
 
+def check_agents_do_not_declare_agent_tool() -> None:
+    """子 Agent 不得声明 `Agent` 工具——宿主会强制剔除，写了只是死配置。
+
+    真实状态：21 个 agent 里曾有 7 个（selector/dataprep/modeler/coder/tuner/
+    visualization/writing）在 `tools:` 里带 `Agent`，并在文档里写"可委派其他 agent"。
+    但 ZCode 运行时把 `Agent`/`Task` 从子 Agent 工具表强制剔除（实证：5 天内
+    `querySource:"subagent"` 的 Agent 调用 = 0 次），所以这些条款从未可执行——
+    只会误导 Agent 以为自己能派发，从而不去开请求单。
+
+    唯一负责派发的是主 Agent（顶层会话）。子 Agent 需要他人协作时走
+    `request-open`（state_requests.py）。
+    """
+    for path in sorted((ROOT / "agents").glob("*.md")):
+        data = _load_frontmatter(path)
+        if data is None:
+            continue
+        tools = data.get("tools")
+        if not isinstance(tools, str):
+            continue
+        names = {t.strip() for t in tools.split(",")}
+        if "Agent" in names or "Task" in names:
+            error(f"agent {path.stem} 的 tools 声明了 {sorted(names & {'Agent', 'Task'})}："
+                  f"宿主会把它们从子 Agent 工具表强制剔除（死配置），"
+                  f"并误导 Agent 以为能自行派发。请移除，改用 request-open 开请求单。")
+
+
 def check_plugin_manifest() -> None:
     """插件打包契约：三个兼容清单一致，声明的组件目录存在且计数匹配，命令 frontmatter 合规。"""
     manifests = [ROOT / ".zcode-plugin/plugin.json", ROOT / ".claude-plugin/plugin.json", ROOT / ".codex-plugin/plugin.json"]
@@ -1201,6 +1227,7 @@ def main() -> int:
     check_gate_id_references()
     check_python_version_claims()
     check_future_annotations()
+    check_agents_do_not_declare_agent_tool()
     check_no_big_archives_tracked()
     check_naming_redlines()
     check_plugin_manifest()

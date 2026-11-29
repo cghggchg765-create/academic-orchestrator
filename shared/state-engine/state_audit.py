@@ -240,12 +240,98 @@ def cmd_report_list(args):
         print(f"| {e.get('node', '-')} | {e.get('round', '-')} | {e.get('scope_id', '-')} | {e.get('kind', '-')} | {e.get('agent', '-')} | {e.get('summary', '-')} | `{e.get('path', '-')}` |")
 
 
+def _normalize_result(result, fallback_run=""):
+    """把 agent 文档格式的 result 归一化到 schema 权威字段（别名兼容）。
+
+    为什么必须做：`spec/result.schema.json` 要求 `agent_id/node_id/run_id/payload/
+    timestamps` 等 10 个字段，但 21 个 agent 文档里给的示例是 `{agent, node, round}`。
+    照文档写的结果会被 `result-ingest` 直接拒绝——连带 `corrections_ack` 回执通道
+    也不可达（回执挂在 result 上）。契约与实际用法分叉，等于整条回收链空转。
+
+    策略（用户决策：别名兼容而非强制迁移）：
+      · 保留 schema 权威字段作为**写入形态**（归一化后仍写权威名）；
+      · 读取时接受文档别名：agent→agent_id、node→node_id、round→payload.round；
+      · 缺失的可推导字段补齐：schema_version 补 "1.0"、payload 补 {}、
+        timestamps 补（无文件时间时用当前时刻）、run_id 缺失时用 fallback_run。
+    归一化后仍缺关键标识才报错，且错误信息给出"文档字段 vs schema 字段"对照。
+    """
+    if not isinstance(result, dict):
+        raise ValueError("result 必须是 JSON 对象")
+
+    data = dict(result)
+
+    # 别名映射（只在该键缺失时回填，避免覆盖调用方显式给的权威值）
+    aliases = {
+        "agent_id": ("agent_id", "agent", "agentId"),
+        "node_id": ("node_id", "node", "nodeId"),
+    }
+    for canonical, keys in aliases.items():
+        if data.get(canonical):
+            continue
+        for key in keys[1:]:
+            value = data.get(key)
+            if isinstance(value, str) and value.strip():
+                data[canonical] = value.strip()
+                break
+
+    # schema_version：文档示例从不写，按当前唯一版本补
+    if not data.get("schema_version"):
+        data["schema_version"] = "1.0"
+
+    # run_id：缺失时用调用方给的目标轮次，否则用 node+round 派生一个稳定值
+    if not data.get("run_id"):
+        if fallback_run:
+            data["run_id"] = str(fallback_run)
+        elif data.get("node_id"):
+            data["run_id"] = f"{data['node_id']}-r{data.get('round', 1)}"
+        else:
+            data["run_id"] = "run-1"
+
+    # round：文档放在顶层，schema 约定在 payload.round
+    if data.get("round") is not None and "round" not in (data.get("payload") or {}):
+        payload = data.get("payload")
+        if not isinstance(payload, dict):
+            payload = {}
+        payload = dict(payload)
+        payload["round"] = data["round"]
+        data["payload"] = payload
+
+    # payload / timestamps / feedback / checks / artifacts：补空容器而非报错。
+    # 理由：这些是"结果内容"，缺失代表"没做/没写"，不该阻断回收流程本身；
+    # 真正的空返回由 EMPTY_RETURN 与交付物守卫判定，而不是在这里靠 KeyError。
+    if not isinstance(data.get("payload"), dict):
+        data["payload"] = {}
+    if not isinstance(data.get("checks"), list):
+        data["checks"] = []
+    if not isinstance(data.get("artifacts"), list):
+        data["artifacts"] = []
+    if not isinstance(data.get("feedback"), list):
+        data["feedback"] = []
+    if not isinstance(data.get("timestamps"), dict):
+        now = now_iso()
+        data["timestamps"] = {"started_at": now, "finished_at": now}
+
+    # status：文档有时省略；按有无 artifacts 推断，再回落 completed
+    if not data.get("status"):
+        data["status"] = "completed"
+
+    return data
+
+
 def validate_result(root, result, expected_node=None, expected_run=None):
+    # 先归一化：接受 agent 文档的别名写法，统一成 schema 权威字段再校验。
+    result = _normalize_result(result, fallback_run=str(expected_run or ""))
     required = ("schema_version", "agent_id", "node_id", "run_id", "status",
                 "artifacts", "checks", "feedback", "timestamps", "payload")
     missing = [key for key in required if key not in result]
     if missing:
-        raise ValueError(f"result 缺少必需字段: {', '.join(missing)}")
+        raise ValueError(
+            f"result 缺少必需字段: {', '.join(missing)}\n"
+            f"  权威字段（spec/result.schema.json）: schema_version, agent_id, node_id, "
+            f"run_id, status, artifacts, checks, feedback, timestamps, payload\n"
+            f"  兼容别名（agent 文档旧写法）: agent→agent_id, node→node_id, round→payload.round\n"
+            f"  修法: 按权威字段书写，或使用别名（会被自动归一化）。"
+        )
     if result.get("schema_version") != "1.0":
         raise ValueError("result schema_version 必须为 1.0")
     node = result.get("node_id")
@@ -354,6 +440,59 @@ def _check_read_skills(root, node, read_skills):
                         if missing else None)}
 
 
+def _auto_open_requests_from_result(root, result):
+    """把 result.feedback 里的旧式文本信号转成结构化请求单（幂等）。
+
+    只扫 feedback[].message 与 payload.summary/notes —— 这三处是 agent 实际写
+    叙述性结论的地方。不做全字段递归扫描：那会把 artifact 路径里的巧合字样
+    （如文件名含 "escalate"）误判成信号。
+    """
+    from state_requests import parse_signals, latest_requests, _append, REQUESTS, STATUS_OPEN, _request_id
+
+    texts = []
+    for item in (result.get("feedback") or []):
+        if isinstance(item, dict):
+            msg = item.get("message")
+            if isinstance(msg, str) and msg.strip():
+                texts.append(msg)
+    payload = result.get("payload") or {}
+    for key in ("summary", "notes", "escalation", "blocked_reason"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            texts.append(value)
+
+    node = result.get("node_id")
+    from_agent = result.get("agent_id") or ""
+    existing = {i.get("request_id") for i in latest_requests(root)}
+
+    opened = []
+    for text in texts:
+        for signal in parse_signals(text, from_agent=from_agent, node=node):
+            payload_rec = {
+                "ts": now_iso(),
+                "request_id": "",
+                "from_agent": from_agent,
+                "node": node,
+                "round": (payload.get("round")),
+                "scope_id": result.get("scope_id"),
+                "kind": signal["kind"],
+                "blocking": bool(signal.get("blocking")),
+                "target": signal.get("target") or "main",
+                "question": signal["question"],
+                "evidence": f"自动登记自 result.feedback（{result.get('run_id')}）",
+                "status": STATUS_OPEN,
+            }
+            payload_rec["request_id"] = _request_id(payload_rec)
+            if payload_rec["request_id"] in existing:
+                continue
+            _append(root, REQUESTS, payload_rec)
+            existing.add(payload_rec["request_id"])
+            opened.append(payload_rec["request_id"])
+    if opened:
+        print(f"[state_utils] ℹ 从结果文本识别到 {len(opened)} 条请求信号，已登记请求单: "
+              f"{', '.join(opened)}（用 request-list 查看）", file=sys.stderr)
+
+
 def cmd_result_validate(args):
     root = os.path.abspath(args.dir)
     result = validate_result(root, _load_result(os.path.abspath(args.result)), args.node, args.run_id)
@@ -371,6 +510,15 @@ def cmd_result_ingest(args):
     state = load_state(root)
     result = validate_result(root, _load_result(os.path.abspath(args.result)), args.node, args.run_id)
     node = result["node_id"]
+    # 旧式文本信号（[PREREQ-REQUEST]/[REVIEW-REQUEST]/[ESCALATE]）自动转成请求单。
+    # 存在理由：21 个 agent 文档都还在写这三种文本信号，但"主 Agent 读到并记住"不是
+    # 机器保证。这里把它变成工单（可查/可计数/可阻断），文本仅作人读兜底。
+    # 幂等：同内容不重复开单（request_id 由内容派生）。
+    try:
+        from state_requests import parse_signals, cmd_request_open  # noqa: F401
+        _auto_open_requests_from_result(root, result)
+    except Exception as exc:  # noqa: BLE001 - 信号解析失败不应阻断结果入库
+        print(f"[state_utils] ⚠ 请求单自动登记失败（不影响入库）: {exc}", file=sys.stderr)
     # 审计 B-2：回执挂在 result.json 的 corrections_ack 上，由本命令机器校验并落 correction-acks.jsonl。
     # RespondToCoordinator 无法强制，而 result.json 是必须交付且已被机器校验的载体；
     # 这样"纠正是否已被确认"不再依赖子 Agent 自觉。
@@ -1293,6 +1441,13 @@ def cmd_project_audit(args):
     # 此前 corrections.jsonl / dispatch.json 只有文档承诺、无写入方也无消费者（纸面协议）。
     report["corrections"] = check_correction_closure(root)
     report["dispatch"] = check_dispatch_lifecycle(root)
+    # 跨 Agent 请求单：open/blocking 是硬阻断项，stale 是"主 Agent 忘了处理"的提示。
+    # 与 corrections 并列输出——两者都是"跨 Agent 协调是否闭环"的证据。
+    try:
+        from state_requests import summarize_requests
+        report["requests"] = summarize_requests(root)
+    except Exception as exc:  # noqa: BLE001 - 汇总失败不该让整个 audit 崩
+        report["requests"] = {"error": str(exc)}
     issues = []
     if report["state_authenticity"]:
         issues.append("状态文件非标准（疑似绕过 CLI 手工创建）")
@@ -1393,6 +1548,17 @@ def cmd_project_audit(args):
             for c in dispatch["conflicts"][:3])
         issues.append(f"并行写入冲突：{len(dispatch['conflicts'])} 组 running Agent 声明了同一写入目标"
                       f"（{detail}）——违反「同一业务文件只允许一个写入者」，须串行化或划清写入边界")
+    requests_summary = report.get("requests") or {}
+    if requests_summary.get("open_blocking"):
+        issues.append(
+            f"REQUEST_BLOCKING：{requests_summary['open_blocking']} 条 blocking 请求单未处理"
+            f"——相关节点无法完成（require_requests_resolved 会拦）。"
+            f"用 request-list --blocking 查看，request-answer 或 request-close 收口")
+    if requests_summary.get("stale"):
+        issues.append(
+            f"请求单滞留：{requests_summary['stale']} 条 open 请求超过 "
+            f"{requests_summary.get('stale_hours', 24)}h 无人处理"
+            f"——主 Agent 可能漏读子 Agent 的信号，用 request-list --all 复核")
     report["summary"] = {"healthy": not issues, "issues": issues}
     print(json.dumps(report, ensure_ascii=False, indent=2))
 

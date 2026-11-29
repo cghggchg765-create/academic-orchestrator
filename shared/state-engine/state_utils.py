@@ -68,6 +68,7 @@ from state_scopes import *  # noqa: F401,F403,E402
 from state_skills import *  # noqa: F401,F403,E402
 from state_progress import *  # noqa: F401,F403,E402
 from state_events import *  # noqa: F401,F403,E402
+from state_requests import *  # noqa: F401,F403,E402
 
 def main():
     parser = argparse.ArgumentParser(description="状态统一节点命令行助手（schema 2.0）")
@@ -408,6 +409,8 @@ def main():
     p.add_argument("--writes", default="",
                    help="本 Agent 的写入目标（文件或目录，逗号分隔）——用于并行写冲突检测")
     p.add_argument("--task", default="", help="派发子任务摘要")
+    p.add_argument("--scope-id", default="",
+                   help="本派发负责的 scope（N7/N8 章节分片时必填，用于同节点写冲突判定）")
     p.add_argument("--ttl", type=int, default=1800, help="僵尸判定阈值秒数（默认 1800）")
     p.add_argument("--force", action="store_true", help="接管仍 running 的旧句柄（原 Agent 已失联）")
     p.add_argument("--dir", default=".")
@@ -430,6 +433,66 @@ def main():
     p = sub.add_parser("dispatch-list", help="列出派发句柄（running/已收尾/僵尸）")
     p.add_argument("--dir", default=".")
     p.set_defaults(func=cmd_dispatch_list)
+
+    # ---- 跨 Agent 请求单（解决信息孤岛；子 Agent 开单，主 Agent 路由）----
+    p = sub.add_parser("request-open",
+                       help="子 Agent 开请求单（缺前置/歧义/冲突/上游缺陷）；blocking 会阻断本节点完成")
+    p.add_argument("node", choices=list(NODES))
+    p.add_argument("--from", dest="from_agent", required=True, help="发起请求的 Agent")
+    p.add_argument("--kind", required=True, choices=list(REQUEST_KINDS),
+                   help="prereq=缺前置 / clarification=歧义 / conflict=冲突裁决 / defect=上游有错")
+    p.add_argument("--target", default="main",
+                   help="需要谁回答：节点号（N3）/ agent 名 / main（默认）")
+    p.add_argument("--question", required=True, help="要什么，具体到可回答")
+    p.add_argument("--evidence", default="", help="已查过的路径/事实，证明不是偷懒")
+    p.add_argument("--blocking", action="store_true",
+                   help="阻断本节点完成，直到 request-answer 或 request-close")
+    p.add_argument("--suggest-prereq", action="store_true",
+                   help="自动附上缺失前置链（kind=prereq 时默认启用）")
+    p.add_argument("--round", type=int)
+    p.add_argument("--scope-id")
+    p.add_argument("--dir", default=".")
+    p.set_defaults(func=cmd_request_open)
+
+    p = sub.add_parser("request-list", help="列出请求单（默认只看 open；--all 看全部）")
+    p.add_argument("--node", choices=list(NODES))
+    p.add_argument("--open", action="store_true", help="只列 open（默认行为）")
+    p.add_argument("--all", action="store_true", help="含 answered/closed")
+    p.add_argument("--blocking", action="store_true", help="只列 blocking")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--dir", default=".")
+    p.set_defaults(func=cmd_request_list)
+
+    p = sub.add_parser("request-answer", help="回答请求单（主 Agent 路由后回填答案）")
+    p.add_argument("request_id")
+    p.add_argument("--by", default="main-agent", help="答复人（转述上游 Agent 时写上游名）")
+    p.add_argument("--answer", required=True, help="实际答复内容")
+    p.add_argument("--evidence", default="", help="答复依据的路径/来源")
+    p.add_argument("--dir", default=".")
+    p.set_defaults(func=cmd_request_answer)
+
+    p = sub.add_parser("request-close",
+                       help="显式关闭无法回答的请求单（留痕可审计，不是忽略）")
+    p.add_argument("request_id")
+    p.add_argument("--reason", required=True, help="为何无法/无需回答；请求方据此调整方案")
+    p.add_argument("--by", default="main-agent")
+    p.add_argument("--dir", default=".")
+    p.set_defaults(func=cmd_request_close)
+
+    p = sub.add_parser("scope-phase",
+                       help="推进某个 scope 的阶段状态（scope 审阅闭环的机器写入路径）")
+    p.add_argument("node", choices=list(NODES))
+    p.add_argument("--round", type=int, required=True)
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--phase", required=True,
+                   help="CONTENT_REVIEW / FORMAT_REVIEW_INITIAL / AGGREGATE / "
+                        "CONTENT_REPAIR / FORMAT_REPAIR / JOIN / RUN ...")
+    p.add_argument("--status", required=True, choices=["completed", "failed", "pending"])
+    p.add_argument("--note", default="")
+    p.add_argument("--force", action="store_true",
+                   help="绕过阶段顺序守卫（仅恢复/管理用途，会在 manifest 留痕）")
+    p.add_argument("--dir", default=".")
+    p.set_defaults(func=cmd_scope_phase)
 
     p = sub.add_parser("register-artifact", help="登记产物入库记录（文件必须落在节点产物目录内，否则拒绝）")
     p.add_argument("node", choices=list(NODES))
