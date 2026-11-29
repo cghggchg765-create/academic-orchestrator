@@ -16,6 +16,17 @@ python state/orchestrator_runtime.py --plan-iteration <N4|N5|N7|N8> --dir <项�
 
 scope 模式下遵循：只读审阅并行 → 内容/算法修订串行 → 反向复审 → 排版修订串行（N7）→ 重新构建 → linter/reviewer 复核 → join/promote。
 
+**N7/N8 论文节点额外前置检查**（`round-score` 会自动执行，失败即拒绝评分）：
+
+```
+python scripts/paper_discipline_lint.py --root . --strict
+```
+
+拦截项：摘要超一页/超字数/含公式表、图表标题超 20 字或塞了来源与结论、注超过一行、
+核心假设超 5 条、公式密度不足（每子问题 <3 或全篇 <12）、表格未与正文齐框或用
+`\resizebox` 缩字号、正文过程叙事。**编译后**还要用 `mm-pdf-vision` 核对末页是否溢版、
+标题是否折行（静态检查查不到版面，只能读 PDF）。
+
 按返回的 steps 逐条执行：
 
 1. `round-start`（每轮开分支，`--git` 时自动建分支）；

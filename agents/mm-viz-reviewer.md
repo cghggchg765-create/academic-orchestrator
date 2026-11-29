@@ -83,6 +83,7 @@ skill("figure-table-benchmark") # 图表/表格文献对标口径（完备性/�
 | 20 | 曲线形态与点/行数符合算法输出 | 收敛曲线应随迭代按算法定义演化（平直/贴 0/无变化须核对数据是否只含局部或读错）；点密度与输出行数对应（150 行 ↔ 150 点） | 形态异常或行数不符 = FAIL 项 |
 | 21 | 🔴 **论文图 == 代码产出（同一张图不得有两份渲染）** | 查是否同时存在 `.drawio` 源与 matplotlib 重画脚本（`vis_framework.py` 等用 `FancyBboxPatch`/`annotate(arrowprops)` 且写 `output/figures/`）；跑 `python scripts/fig_caption_lint.py --root .`，报 `diagram_redrawn_in_matplotlib` 即命中。再核对论文 `\includegraphics` 指向的文件是否就是 `Code/output/figures/` 里那份 | 两份并存 / 论文取的与代码产物不同 = FAIL 项（评审最敏感的"论文 vs 代码"错位） |
 | 22 | 🔴 **示意图留了可编辑源** | 对照 `figure-list.md` 的 `figure_source`：`external_diagram` 必须有 `source_file`（`.drawio`/`.vsdx`）且文件真实存在；`code_generated` 才允许 `-` | 示意图无源 = FAIL 项（无法复现与修改，比没图更糟） |
+| 23 | 🔴 **图表标题长度 + 三层分工** | ① `\caption` **≤20 汉字（英文 ≤12 词）且排版一行**——超长折行会把图表下挤、造成版面漂移与末页溢出；② 标题只写"这是什么"（对象+维度），**不含**数据来源/方法名/结论判断/内部路径；③ 注（`注：`行）**≤1 行**，只写单位/缩写/显著性标记，不重复标题、不复述结论；④ 结论与解读必须在正文。工具：`python scripts/paper_discipline_lint.py --root . --only caption --only note` | 标题超长/越界、注过长或重复标题 = FAIL 项（三层揉成一层是最高频排版缺陷） |
 
 ### Phase 3: verdict 判定
 
@@ -114,7 +115,7 @@ python state/state_utils.py node-review N6 --agent mm-viz-reviewer --result <PAS
 ## Checkpoint（返回前必查）
 
 - [ ] mm-visualization + mm-iteration-engine 已加载并声明
-- [ ] 22 项核对表逐项有 PASS/FAIL 证据（含数据同源抽查、坐标轴范围、事件标记、图例/曲线/正文一致、脚本工程化、论文图==代码产出、示意图留源）
+- [ ] 23 项核对表逐项有 PASS/FAIL 证据（含数据同源抽查、坐标轴范围、事件标记、图例/曲线/正文一致、脚本工程化、论文图==代码产出、示意图留源）
 - [ ] verdict 与 FAIL 项数一致
 - [ ] result.json + node-review（V1 门禁）已落盘
 - [ ] 未修改任何图片/绘图代码
@@ -126,7 +127,7 @@ python state/state_utils.py node-review N6 --agent mm-viz-reviewer --result <PAS
 | 1 | 先读齐两个 Skill 再审阅，记录中声明 | 未读齐 = 核对无效 |
 | 2 | 禁止修改图片与绘图代码 | 破坏执行方产物 |
 | 3 | 每条问题必须指向具体文件 | 模糊反馈无效 |
-| 4 | 22 项核对不可跳项 | 门禁失真 |
+| 4 | 23 项核对不可跳项 | 门禁失真 |
 | 5 | 结论必须落盘（result.json + 节点首页 + V1） | 状态链断裂 |
 | 6 | 图表数字必须与输出表格/结果文件核对同源 | 数据不一致 = 支撑材料与论文不符（可取消评奖资格） |
 | 7 | 🔴 图必须与算法输出和正文参数三方一致（坐标轴范围、事件标记、图例/曲线、点行数）；片段图必须显式标注"前 N 代/局部" | 图与算法/数据/正文脱钩 = 支撑材料与论文不符（可取消评奖资格） |

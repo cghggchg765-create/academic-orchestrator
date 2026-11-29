@@ -945,7 +945,8 @@ def scaffold(root, competition, force=False, sync_runtime=False, runtime_source=
     scripts_src = os.path.join(repo_root, "scripts")
     tools_tgt = os.path.join(root, STATE_DIR, "tools")
     for fname in ("validate_data_lineage.py", "raw_lock.py", "external_isolation.py",
-                  "code_structure_audit.py", "fig_caption_lint.py"):
+                  "code_structure_audit.py", "fig_caption_lint.py",
+                  "paper_discipline_lint.py"):
         f_src = os.path.join(scripts_src, fname)
         if not os.path.isfile(f_src):
             continue
@@ -960,7 +961,8 @@ def scaffold(root, competition, force=False, sync_runtime=False, runtime_source=
     project_scripts = os.path.join(root, "scripts")
     os.makedirs(project_scripts, exist_ok=True)
     for fname in ("validate_data_lineage.py", "raw_lock.py", "external_isolation.py",
-                  "code_structure_audit.py", "fig_caption_lint.py"):
+                  "code_structure_audit.py", "fig_caption_lint.py",
+                  "paper_discipline_lint.py"):
         if not os.path.isfile(os.path.join(tools_tgt, fname)):
             continue
         shim = os.path.join(project_scripts, fname)

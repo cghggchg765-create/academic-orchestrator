@@ -224,3 +224,110 @@ def require_caption_compliance(root: str, node: str = "", context: str = "收工
         "    ③ 图内只保留轴标签（含单位）、图例、刻度、子图序号、简短统计标注\n"
         "  校验：python scripts/fig_caption_lint.py --root ."
     )
+
+
+# ---------------------------------------------------------------- 论文表达纪律门禁
+#
+# 为什么需要独立门禁：摘要溢页、图表标题过长折行、假设写成小作文、公式太少、
+# 表格缩字号塞进页面、正文注水、末页 Conclusion 溢出——这些都是"每次都人工读 PDF
+# 才发现"的问题。其中静态可判定的部分（标题长度/三层分工/假设条数/公式密度/
+# 表格宽度/摘要字数/过程叙事）在这里拦截，版面类留给编译后的 PDF 量化检查。
+
+PAPER_DISCIPLINE_NODES = {"N7", "N8"}
+PAPER_LINT_SCRIPT = "paper_discipline_lint.py"
+
+
+def _paper_lint_script_path(root: str) -> str:
+    """定位 paper_discipline_lint.py 真实实现。
+
+    优先仓库 scripts/（插件的最新实现），再退项目 state/tools/（随 init 分发的副本）。
+    顺序关键：项目副本是 init 时的快照，插件升级后它可能落后——若优先用旧副本，
+    新规则就永远不生效（实测：修好脚手架判据后仍报旧错，因为项目里是旧文件）。
+    两个候选都用内容判定确认是真实实现而非转发垫片。
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    for c in (os.path.join(here, "..", "..", "scripts", PAPER_LINT_SCRIPT),
+              os.path.join(root, "scripts", PAPER_LINT_SCRIPT),
+              os.path.join(root, "state", "tools", PAPER_LINT_SCRIPT)):
+        if os.path.isfile(c):
+            try:
+                with open(c, encoding="utf-8", errors="replace") as fh:
+                    if "def scan_captions" in fh.read():
+                        return c
+            except OSError:
+                continue
+    return ""
+
+
+def require_paper_discipline(root: str, node: str = "", context: str = "收工"):
+    """论文表达纪律门禁：只在 N7/N8（写作/终审）生效。
+
+    拦截项：标题超长/越界、注过长、假设超限、公式密度不足、表格未齐框、
+    摘要超篇幅或含公式表格、正文过程叙事。
+    不拦：版面漂移/末页溢出（需编译后 PDF 量化，交 mm-pdf-vision）。
+    """
+    if not node or node not in PAPER_DISCIPLINE_NODES:
+        return
+    # 没有 tex 就没有可检对象（早期阶段/非 LaTeX 论文），不制造假失败
+    tex_root = os.path.join(root, "ReportPaper", "LaTeX")
+    if not os.path.isdir(tex_root):
+        return
+    script = _paper_lint_script_path(root)
+    if not script:
+        sys.exit(
+            "[state_utils] 拒绝" + context + "：项目有 LaTeX 论文，但论文纪律校验器缺失。\n"
+            "  修复：python state/state_utils.py init --sync-runtime"
+        )
+    try:
+        import importlib.util
+        from pathlib import Path as _P
+        spec = importlib.util.spec_from_file_location("_paper_lint", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        base = _P(root)
+        findings = []
+        for name in ("scan_captions", "scan_notes", "scan_assumptions",
+                     "scan_formula_density", "scan_tables", "scan_abstract",
+                     "scan_verbose"):
+            findings.extend(getattr(mod, name)(base))
+    except Exception as exc:  # noqa: BLE001 - 校验器异常宁可拦截
+        sys.exit(
+            "[state_utils] 拒绝" + context + "：论文纪律校验执行失败（" + str(exc) + "）。\n"
+            "  宁拦勿漏：无法证明表达合规就不得交付。"
+        )
+    # 分级：只有"结构性缺陷"才阻断；"可能偏短/偏少"类降为警告。
+    # 依据：摘要过短在简报/短文里可以是合理的，但摘要溢页、标题超长折行、
+    # 假设超限、表格缩字号、公式密度不足是明确缺陷——前者提醒，后者拦。
+    BLOCKING = {
+        "caption_too_long", "caption_scope_violation", "note_too_long",
+        "too_many_assumptions", "formula_density_low", "table_resizebox",
+        "table_not_full_width", "abstract_too_long", "abstract_has_float_or_formula",
+        "verbose_text",
+    }
+    blocking = [f for f in findings if f.get("kind") in BLOCKING]
+    advisory = [f for f in findings if f.get("kind") not in BLOCKING]
+    if advisory:
+        print("[state_utils] ⚠ 论文表达提醒（不阻断，建议改进）：", file=sys.stderr)
+        for f in advisory[:6]:
+            print(f"  - [{f.get('kind')}] {f.get('detail', '')[:140]}", file=sys.stderr)
+    if not blocking:
+        return
+    findings = blocking
+    lines = "\n  - ".join(
+        f"[{f.get('kind')}] " + (f.get("path") or "-")
+        + (":" + str(f["line"]) if f.get("line") else "")
+        + "  " + str(f.get("detail", ""))[:160]
+        for f in findings[:10]
+    )
+    sys.exit(
+        "[state_utils] 拒绝" + context + "（论文表达纪律）：节点 " + node
+        + " 检出 " + str(len(findings)) + " 项。\n  - " + lines + "\n"
+        "\n  核心要求（详见 skills/mm-latex-writing）：\n"
+        "    · 摘要严格 1 页（450-650 字），禁公式禁表\n"
+        "    · 图表标题 ≤20 字、一行，只写「这是什么」；数据来源/结论放注与正文\n"
+        "    · 注 ≤1 行，只写单位/缩写/显著性标记\n"
+        "    · 核心假设 3-4 条（上限 5），每条三行以内\n"
+        "    · 每个子问题 ≥3 个编号公式，全篇 ≥12\n"
+        "    · 表格用 tabularx{\\textwidth} 与正文齐框，禁 resizebox 缩字号\n"
+        "  校验：python scripts/paper_discipline_lint.py --root . --strict"
+    )

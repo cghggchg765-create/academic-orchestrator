@@ -106,6 +106,35 @@ def touch(project: Path, rel: str, text: str = "验收产物\n") -> Path:
     return p
 
 
+def _paper_sample_text(rel: str) -> str:
+    """给 N7/N8 造一份**合规**的论文样本。
+
+    为什么不直接用占位文本：N7/N8 现在有论文表达纪律门禁
+    （摘要一页 / 图表标题≤20字 / 核心假设3-4条 / 公式密度≥12 / 表格齐框），
+    占位文本必然被拦。**用不合规样本骗过门禁才是错的**——这里造合规样本，
+    门禁与测试同时成立；若将来门禁收紧，这个样本会失败并提醒同步更新。
+    """
+    if rel.endswith("main.tex"):
+        assumptions = "\n".join(
+            f"假设{i}：第 {i} 类次要因素可忽略。\n理由：对结果影响低于 1\\%。\n作用：简化第 {i} 步方程。\n"
+            for i in range(1, 4))
+        equations = "\n".join(
+            f"\\begin{{equation}}\nf_{{{i}}}(x) = a_{{{i}}} x + b_{{{i}}}\n\\end{{equation}}\n"
+            for i in range(1, 13))
+        abstract = "本文针对三个子问题建立了优化模型并给出数值结果。" * 25  # ≈575 汉字
+        return (
+            "\\documentclass{ctexart}\n\\begin{document}\n"
+            f"\\section*{{摘要}}\n{abstract}\n"
+            "关键词：优化；仿真；灵敏度\n\n"
+            "\\section{模型假设}\n" + assumptions +
+            "\n\\section{模型建立与求解}\n" + equations +
+            "\\section{模型检验}\n灵敏度分析表明结论稳定。\n"
+            "\\section{模型评价}\n模型优点与改进方向如下。\n"
+            "\\end{document}\n"
+        )
+    return "验收产物\n"
+
+
 def seed_mcp(project: Path, node: str, round_no=None):
     reports = project / "state" / "reports"
     reports.mkdir(parents=True, exist_ok=True)
@@ -187,7 +216,7 @@ def finish_node(project: Path, env: dict, node: str) -> subprocess.CompletedProc
     if r.returncode != 0:
         return r
     for rel in ARTIFACTS[node]:
-        touch(project, rel)
+        touch(project, rel, _paper_sample_text(rel) if node in PAPER_NODES else "验收产物\n")
     reviewer = REVIEWER_AGENT.get(node, "reviewer")
     # 分阶段归档是硬要求，迭代/非迭代节点都要落快照（中断后可续跑）
     r = run_cli(project, env, "checkpoint", node, "--phase", "Phase 1 交付",

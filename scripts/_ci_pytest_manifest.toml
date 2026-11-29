@@ -766,3 +766,10 @@ args = ["-q"]
 id = "result-contract-aliases"
 path = "tests/test_result_contract.py"
 args = ["-q"]
+
+# 论文表达纪律：摘要一页/标题长度与三层分工/假设 3-4 条/公式密度/
+# 表格齐框/末页不溢版/正文精简。对应真实投稿反馈的 7 类问题。
+[[pytest]]
+id = "paper-discipline-lint"
+path = "tests/test_paper_discipline.py"
+args = ["-q"]
