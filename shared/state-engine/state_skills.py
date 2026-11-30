@@ -278,55 +278,16 @@ PACK_TOTAL_LIMIT_BYTES = 60_000    # 整包注入上限，超出则全部降级�
 
 
 def _resolve_skill_path(name: str, root: str) -> str:
-    """解析 skill 的 SKILL.md 路径。
+    """解析 skill 的 SKILL.md 路径——**复用 state_defs.skill_is_resolvable**。
 
-    不复用 `skill_context.resolve` 的 import——它在 state_utils 的子进程里
-    可能因 sys.path 与循环导入失败（实测 `mm-problem-analysis` 因此被判"未解析到"）。
-    这里直接内联同一套搜索顺序，只依赖 os.path。
+    不自己再写一套搜索逻辑：审计发现两套实现的根顺序不同（env 与 home 互换）、
+    cache 多版本时一套未排序，导致"包内联的是旧版本、审计按最新版算哈希"→
+    子 Agent 原样抄预填哈希也判不匹配（哈希误杀）。
+    单一实现消除这类漂移：谁能解析、解析到哪个文件，全项目只有一个答案。
     """
-    bare = name.split(":")[-1]
-    roots: list[str] = []
-    env_roots = os.environ.get("MM_SKILL_ROOTS") or os.environ.get("PIPELINE_SKILLS_ROOTS")
-    if env_roots:
-        roots.extend(p for p in env_roots.split(os.pathsep) if p.strip())
-    home = os.path.expanduser("~")
-    roots.extend([os.path.join(home, ".zcode", "skills"),
-                  os.path.join(home, ".agents", "skills")])
-    plugin_root = os.environ.get("ZCODE_PLUGIN_ROOT")
-    if plugin_root:
-        roots.append(os.path.join(plugin_root, "skills"))
-    roots.extend([os.path.join(root, ".zcode", "skills"),
-                  os.path.join(root, ".agents", "skills")])
-    # 插件缓存根（含本插件与所有已装插件）
-    cache = os.path.join(home, ".zcode", "cli", "plugins", "cache")
-    if os.path.isdir(cache):
-        for market in os.listdir(cache):
-            mdir = os.path.join(cache, market)
-            if not os.path.isdir(mdir):
-                continue
-            for pkg in os.listdir(mdir):
-                pdir = os.path.join(mdir, pkg)
-                if not os.path.isdir(pdir):
-                    continue
-                try:
-                    versions = [v for v in os.listdir(pdir) if os.path.isdir(os.path.join(pdir, v))]
-                except OSError:
-                    continue
-                for v in versions:
-                    for sub in ("skills", ""):
-                        cand = os.path.join(pdir, v, sub) if sub else os.path.join(pdir, v)
-                        if os.path.isdir(cand):
-                            roots.append(cand)
-
-    for base in roots:
-        if not os.path.isdir(base):
-            continue
-        # 三种真实布局：<root>/<name>/SKILL.md、<root>/skills/<name>/SKILL.md、<root>/<name>.md
-        for cand in (os.path.join(base, bare, "SKILL.md"),
-                     os.path.join(base, "skills", bare, "SKILL.md")):
-            if os.path.isfile(cand):
-                return cand
-    return ""
+    from state_defs import skill_is_resolvable
+    ok, path = skill_is_resolvable(name, project=root)
+    return path if ok and path else ""
 
 
 def _strip_frontmatter(text: str) -> str:
@@ -439,9 +400,10 @@ def build_dispatch_pack(root: str, node: str, *, inline: bool | None = None,
         "`Skill 不可用；已按 <名> 的公开口径等价执行`，**不得假装加载**。",
         "4. 本节点开出的 blocking 请求未处理前，`node-finish` 会被拒绝。",
         "",
-        "### 可选：提交读取证据（强校验）",
+        "### 可选：提交版本证据",
         "",
-        "在 `result.json` 增加 `skills_read_detail` 可让门禁验证你读的确实是当前磁盘上那份：",
+        "在 `result.json` 增加 `skills_read_detail` 可让门禁核对**你报告的内容与当前磁盘版本一致**",
+        "（注意：这验的是版本一致性，不是「你确实读了正文」——哈希可由本包转抄）：",
         "",
         "```json",
         '"skills_read_detail": [',
@@ -460,7 +422,8 @@ def build_dispatch_pack(root: str, node: str, *, inline: bool | None = None,
         "]",
         "```",
         "",
-        "（哈希已按当前磁盘内容预填；若你改过 skill 文件，哈希会不匹配并被拒绝。）",
+        "（哈希已按当前磁盘内容预填；若 skill 文件在生成包之后被改动，哈希会不匹配并被拒绝。）"
+        ,"detail 的 name 集合必须覆盖 must_load，否则视为未覆盖。",
         "",
         f"<!-- 生成命令: python state/state_utils.py dispatch-pack {node} -->",
     ])

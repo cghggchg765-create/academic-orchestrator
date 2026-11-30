@@ -162,13 +162,21 @@ def cmd_node_start(args):
                           f"    python state/state_utils.py dispatch-pack {node}")
                 except Exception as exc:  # 路由层缺失不应阻断建模主流程
                     print(f"[state_utils] ⚠ 技能路由不可用（{exc}）；本节点按 required_skills 执行")
-            with open(manifest_path, encoding="utf-8") as fh:
-                manifest = json.load(fh)
-            state["nodes"][node]["skill_manifest"] = {
-                "generated_at": manifest.get("generated_at"),
-                "must_load": manifest.get("must_load", []),
-                "unresolved": manifest.get("unresolved", []),
-            }
+            # 上面 except 分支可能压根没写成文件；此处必须判存在性再读，
+            # 否则路由层异常时 `open()` 抛 FileNotFoundError 直接崩掉 node-start，
+            # "不阻断主流程"的降级承诺就失效了（审计发现的真实崩溃 bug）。
+            if os.path.isfile(manifest_path):
+                try:
+                    with open(manifest_path, encoding="utf-8") as fh:
+                        manifest = json.load(fh)
+                    state["nodes"][node]["skill_manifest"] = {
+                        "generated_at": manifest.get("generated_at"),
+                        "must_load": manifest.get("must_load", []),
+                        "unresolved": manifest.get("unresolved", []),
+                    }
+                except (OSError, json.JSONDecodeError) as exc:
+                    print(f"[state_utils] ⚠ 派发清单读取失败（{exc}）；按 required_skills 继续",
+                          file=sys.stderr)
     # W1 落盘（消除断链）：N7 写作开工时若上游图表审阅 V1 已通过 → "每个主张有图表/输出支撑"前置就绪
     if node == "N7":
         v1 = (state["gates"].get("V1") or {}).get("status")
@@ -210,7 +218,20 @@ def cmd_node_finish(args):
         declared = normalized_skill_set((args.skills or "").split(","))
         manifest_path = os.path.join(root, STATE_DIR, "skill-routing", f"{node}.json")
         required_list = NODES[node].get("skills", [])
-        if not state["nodes"][node].get("skill_routing_waived") and os.path.isfile(manifest_path):
+        waived = bool(state["nodes"][node].get("skill_routing_waived"))
+        if not waived and not os.path.isfile(manifest_path):
+            # 清单缺失：**告警 + 留痕**，不硬拒。
+            # 为什么不硬拒：① 离线/无 skill 库的环境本就没有清单，硬拒等于插件不可用；
+            # ② 大量只读审计用例故意不建清单来单独验证其他门禁；
+            # ③ 真正该硬拦的是"用静态名单冒充动态清单"——那由 project-audit 暴露。
+            # 这里把缺失记进 state，让 audit 能统计（而非静默回退）。
+            state["nodes"][node].setdefault("skill_manifest_missing", []).append(
+                {"at": now_iso(), "reason": "node-finish 时无 skill-routing 清单，按静态 required_skills 校验"})
+            print(f"[state_utils] ⚠ 节点 {node} 无 skill 派发清单，按静态 required_skills 校验。\n"
+                  f"  动态 must_load 未被计算（可能漏掉本机专业 skill）。\n"
+                  f"  补建：python state/state_utils.py skill-plan {node} --apply",
+                  file=sys.stderr)
+        if not waived and os.path.isfile(manifest_path):
             with open(manifest_path, encoding="utf-8") as fh:
                 manifest = json.load(fh)
             required_list = manifest.get("must_load") or required_list

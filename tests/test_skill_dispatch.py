@@ -4,7 +4,8 @@
 
 背景（审计定位的三处断链，均有实测）：
   ① 主 Agent 派发模板里，must_load 只是一个**文件名指代**（"读 N1.json 的 must_load"），
-     既无清单实体也无技能正文；21 个 agent 定义对 must_load **零提及**。
+     既无清单实体也无技能正文；当时 21 个 agent 定义对 must_load **零提及**
+     （现已为 11 个核心 agent 注入该纪律，剩余 10 个是学术支撑类，走固定 skill 指名）。
      → 子 Agent 只读它硬编码的那几个 skill，本机 1172 个专业 skill 形同虚设。
   ② 老项目升级后 `state/skill-routing/` 里根本没有清单（实测：跑到 N4、过 4 个门禁的
      项目，skill_version 还停在 1.8.0，清单为空）——因为清单只在 node-start 时生成，
@@ -244,6 +245,158 @@ class ReplanTest(unittest.TestCase):
         rc, out = run("node-start", "N1", "--replan", "--dir", self.project)
         second = json.loads(m.read_text(encoding="utf-8")).get("generated_at")
         self.assertNotEqual(first, second, "--replan 应重建清单（generated_at 更新）")
+
+
+class SkillReadEvidenceTest(unittest.TestCase):
+    """E：skills_read_detail 哈希校验必须能分辨"声明过"和"真读过"。
+
+    ⚠ 这是本轮自查发现的回归：初版只 `print` warning 不拒绝，
+    实测"伪造哈希"照样 rc=0 通过——等于强校验形同虚设。
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="mm_evidence_"))
+        self.project = self.tmp / "P"
+        rc, out = run("init", "--name", "T", "--dir", self.project)
+        self.assertEqual(rc, 0, out)
+        src = self.tmp / "p.md"
+        src.write_text("# 题\n目标\n", encoding="utf-8")
+        subprocess.run([sys.executable, str(GUARD), "create",
+                        "--project", str(self.project), "--source", str(src),
+                        "--figure-mode", "none", "--objectives", '["o"]',
+                        "--constraints", '["c"]', "--preconditions", '["p"]',
+                        "--data-requirements", '["d"]', "--evaluation-metrics", '["m"]'],
+                       capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", env=CLEAN_ENV)
+        for a in (("node-start", "N0"), ("node-finish", "N0"), ("node-start", "N1")):
+            run(*a, "--dir", self.project)
+        info = self.project / "ProblemInfo"
+        info.mkdir(exist_ok=True)
+        (info / "ProblemNotes.md").write_text(
+            "# 拆解\n## 目标\nx\n## 约束\ny\n## 数据\nz\n## 题型\n优化\n", encoding="utf-8")
+        run("checkpoint", "N1", "--phase", "P1", "--done", "d",
+            "--artifact", "ProblemInfo/ProblemNotes.md", "--dir", self.project)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _must(self):
+        m = self.project / "state" / "skill-routing" / "N1.json"
+        if not m.is_file():
+            self.skipTest("N1 无清单（路由层不可用）")
+        return json.loads(m.read_text(encoding="utf-8")).get("must_load") or []
+
+    def _result(self, extra) -> Path:
+        must = self._must()
+        data = {
+            "schema_version": "1.0", "agent_id": "selector", "node_id": "N1",
+            "run_id": "r1", "status": "completed",
+            "artifacts": [{"path": "ProblemInfo/ProblemNotes.md"}],
+            "checks": [], "feedback": [],
+            "timestamps": {"started_at": "t", "finished_at": "t"},
+            "payload": {}, "skills_read": must,
+        }
+        data.update(extra)
+        path = self.project / "state" / "agents" / "selector" / "r.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def _real_sha(self, name: str) -> str:
+        sys.path.insert(0, str(ENGINE))
+        import state_skills
+        path = state_skills._resolve_skill_path(name, ".")
+        self.assertTrue(path, f"应能解析 {name}")
+        import hashlib
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    def test_forged_hash_rejected_by_validate(self):
+        """核心判据：伪造的读取证据必须被拒（初版这里漏了，等于校验空转）。"""
+        must = self._must()
+        path = self._result({"skills_read_detail": [{"name": must[0], "sha256": "0" * 64}]})
+        rc, out = run("result-validate", path, "--dir", self.project)
+        self.assertNotEqual(rc, 0, "伪造哈希必须拒绝")
+        self.assertIn("skills_read_detail", out)
+
+    def test_forged_hash_rejected_by_ingest(self):
+        must = self._must()
+        path = self._result({"skills_read_detail": [{"name": must[0], "sha256": "0" * 64}]})
+        rc, out = run("result-ingest", path, "--dir", self.project)
+        self.assertNotEqual(rc, 0, "result-ingest 也必须拒")
+
+    def test_real_hash_accepted(self):
+        """提交覆盖全部 must_load 的真实哈希应通过（集合覆盖校验后必须全提交）。"""
+        must = self._must()
+        path = self._result({"skills_read_detail": [
+            {"name": n, "sha256": self._real_sha(n)} for n in must]})
+        rc, out = run("result-validate", path, "--dir", self.project)
+        self.assertEqual(rc, 0, f"覆盖全部 must_load 的真实哈希应通过: {out[-400:]}")
+
+    def test_partial_detail_rejected(self):
+        """只提交部分 must_load 的 detail 应被拒（防"抄一条无关 skill 充数"）。"""
+        must = self._must()
+        if len(must) < 2:
+            self.skipTest("must_load 不足 2 个，无法验证部分覆盖")
+        path = self._result({"skills_read_detail": [
+            {"name": must[0], "sha256": self._real_sha(must[0])}]})
+        rc, out = run("result-validate", path, "--dir", self.project)
+        self.assertNotEqual(rc, 0, "detail 未覆盖全部 must_load 必须拒绝")
+        self.assertIn("未覆盖", out)
+
+    def test_absent_detail_still_accepted(self):
+        """不提供 detail 是兼容路径（存量 result 不能全废）。"""
+        path = self._result({})
+        rc, out = run("result-validate", path, "--dir", self.project)
+        self.assertEqual(rc, 0, f"不提供 detail 应通过: {out[:300]}")
+
+
+class NoDeadlockTest(unittest.TestCase):
+    """F：N8 的 must_load 不得包含"禁止审阅者加载"的 skill。
+
+    真实死锁（审计发现）：N8 的 must_load 曾含 `humanizer`，而 reviewer.md 明令
+    「不要加载 humanizer——该技能声明仅供 humanize 子代理加载」。
+    加载违反技能自身守则，不加载则 node-finish 的门禁拒绝 —— 三方互斥，
+    N8 无论怎么做都过不了。修法是把 deai 从 N8 阶段能力移除
+    （去 AI 化由 humanize 子代理执行，审阅侧只核对报告）。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ENGINE))
+        import state_skills
+        cls.skills_mod = state_skills
+
+    def test_n8_has_no_humanizer_in_must_load(self):
+        import os
+        old = os.environ.get("MM_SKILL_ROOTS")
+        os.environ["MM_SKILL_ROOTS"] = ""   # 避免受本机已装 skill 影响
+        try:
+            m = self.skills_mod.build_manifest(".", "N8")
+        finally:
+            if old is None:
+                os.environ.pop("MM_SKILL_ROOTS", None)
+            else:
+                os.environ["MM_SKILL_ROOTS"] = old
+        must = m.get("must_load") or []
+        self.assertNotIn("humanizer", must,
+                         f"N8 must_load 含 humanizer 会导致死锁（reviewer 禁止加载它）: {must}")
+
+    def test_deai_capability_declares_executor(self):
+        """deai 应标注由 humanize 子代理执行，而不是让审阅者自己加载。"""
+        tax = json.loads(
+            (ROOT / "shared" / "skill-routing" / "capability_taxonomy.json")
+            .read_text(encoding="utf-8"))
+        deai = next((c for c in tax["capabilities"] if c["id"] == "deai"), None)
+        self.assertIsNotNone(deai, "deai 能力应存在")
+        self.assertEqual(deai.get("executor_agent"), "humanize",
+                         "deai 必须声明 executor_agent=humanize，否则会被审阅者误加载")
+
+    def test_n8_stage_does_not_list_deai(self):
+        tax = json.loads(
+            (ROOT / "shared" / "skill-routing" / "capability_taxonomy.json")
+            .read_text(encoding="utf-8"))
+        self.assertNotIn("deai", tax["stage_capabilities"].get("N8") or [],
+                         "N8 是评审节点，不应挂 deai 能力（执行侧归 humanize）")
 
 
 if __name__ == "__main__":

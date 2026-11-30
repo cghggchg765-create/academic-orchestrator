@@ -235,18 +235,28 @@ python scripts/skill_context.py --name code-review --resolve-only
 
 ### 派发约定（主 Agent 必做）
 
-派发子 Agent 时，把本节点的 `must_load` 清单交给它，**二选一**：
+🔴 **直接用 `dispatch-pack`，不要手工拼"注入正文/给路径"**：
 
-| 方式 | 做法 | 适用 |
-|---|---|---|
-| 注入正文（推荐） | 把 `--body-only` 输出贴进派发 prompt 的"评分/执行口径"段 | 子 Agent 无 Skill 工具，或希望零额外调用 |
-| 给路径 | 把 `--path-only` 结果写进 prompt，要求子 Agent 先 `Read` | 正文过长（>20KB）或需按需跳读 |
+```bash
+python state/state_utils.py dispatch-pack <节点>
+```
+
+它已经把"哪个内联、哪个给路径"按体积算好了（≤20KB 内联、超过给路径），
+并附上实体清单与版本哈希。**这是唯一推荐路径**。
+
+`scripts/skill_context.py` 三个模式现在的定位（**仅排障用途**，不再用于派发）：
+
+| 用法 | 什么时候用 |
+|---|---|
+| `--resolve-only` | 排查"某 skill 为什么加载不到"（遮蔽/未安装/版本冲突） |
+| `--path-only` | 单独确认某个 skill 落在哪个文件 |
+| `--body-only` | 临时看某 skill 正文（手工排查，不进正式派发） |
 
 ### 子 Agent 约定
 
-- prompt 里有正文 → 直接用；
+- prompt 里带 `dispatch-pack` 全文 → 按其中的正文/路径逐条读完再开工；
 - prompt 里只有路径 → 先 `Read` 再开工；
-- 两者都没有 → 自己执行 `skill_context.py --path-only` 拿到路径后 `Read`；
+- 两者都没有 → 自己跑 `python state/state_utils.py dispatch-pack <节点>` 拿到包后开工；
 - **确实拿不到**（脚本不可用且无正文）→ 按该 skill 的公开口径等价执行，并在产出开头
   如实声明 `Skill 不可用；已按 <名> 的公开口径等价执行`，**不得假装加载过**，也**不得因此拒绝交付**。
 
@@ -609,10 +619,15 @@ python state/state_utils.py dispatch-pack <节点> --out state/reports/pack-<节
 
 🔴 **派发名用带插件前缀的全名**（`academic-orchestrator:coder` 形式）：裸名（`coder`）虽在本插件无同名冲突时可用，但用户可能装了其它插件且恰好有同名 Agent——裸名被遮蔽后派发的就是别人的 Agent，专业分工静默失效（用户反馈"用的都是通用子 Agent"的成因之一）。全名永远无歧义。派发失败不得回退 general-purpose，必须先确认全名（lint 已检查文档示例名的真实性）。
 
-🔴 **怎么证明"真的读了"**（可选强校验）：子 Agent 把 `dispatch-pack` 预填的
-`skills_read_detail: [{name, sha256}]` 抄进 `result.json`，`result-ingest` 会逐个
-用磁盘上 SKILL.md 的实际哈希比对——不一致即拒（说明读的不是当前版本）。
-不提供该字段仍可入库（兼容存量），但**提供就必须全对**。
+🔴 **版本一致性校验（不是"证明真的读了"）**：子 Agent 把 `dispatch-pack` 预填的
+`skills_read_detail: [{name, sha256}]` 抄进 `result.json`，`result-ingest` 会：
+① 校验 `detail.name` 集合**覆盖** `must_load`（不能拿一条无关 skill 充数）；
+② 逐个与磁盘上 SKILL.md 的实际哈希比对（不一致即拒，说明读的不是当前版本）。
+
+> **诚实边界**：哈希可由派发包转抄，所以它**防不住"没读正文只抄哈希"**。
+> 它验的是"你报告的内容与当前磁盘版本一致"，不是"你确实读了"。
+> 纯文件机制能达到的上限就在这里——再往上需要宿主提供读取审计，插件做不到。
+> 不提供该字段仍可入库（兼容存量），但**提供就必须全覆盖且全对**。
 
 学术流程同样适用：
 ```bash

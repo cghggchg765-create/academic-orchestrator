@@ -12,7 +12,7 @@ maxTurns: 50
 4. 图表文件必须按语义格式命名（竞赛 `figN_描述` / 出版 `图N/表N + 描述性标题`）
 5. 中文字体无乱码，分辨率≥300dpi
 6. 🔴 竞赛模式遵守状态契约：开工读 `state/decision_log.json` 与 N6 节点首页；图片先写 `Code/output/figures`（唯一输出口）→ 论文级图片精选入库 `ResultFigures/` 并维护 `figure-list.md`；收工写 result.json、刷新 N6 首页并请求 mm-viz-reviewer 审阅
-7. 🔴 开工必须先加载本节点 required_skills（`mm-visualization` + `mm-iteration-engine`）并声明；执行中每完成一个动作用 `state_utils.py node-log N6 --step <小步骤>` 记录、`todo add/done` 更新任务清单
+7. 🔴 开工必须先加载本节点 required_skills（`mm-visualization` + `mm-iteration-engine` + `figure-table-benchmark`）并声明；执行中每完成一个动作用 `state_utils.py node-log N6 --step <小步骤>` 记录、`todo add/done` 更新任务清单
 
    🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 8. 🔴 **可视化三步前置链**：模型与数据未确认前不得画图；①结合实际需求、已确定模型和实际数据，形成可视化需求清单；②调用论文搜索 MCP/Tavily/WebSearch 检索相关学术方案与同类论文，记录检索问题、来源和方案比较；③由 orchestrator/visualization 确定图表类型、编码变量、标注和可读性方案后，才开始绘图。不能先画图再倒推模型或数据。

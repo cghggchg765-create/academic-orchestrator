@@ -434,17 +434,23 @@ def _check_read_skills(root, node, read_skills, result=None):
     declared = normalized_skill_set([str(s) for s in read_skills])
     missing_keys = normalized_skill_set(must_load) - declared
     missing = [s for s in must_load if skill_basename(s) in missing_keys]
-    # 内容哈希校验（声明 → 真读）：仅当 result 提供 skills_read_detail 时执行。
-    # 背景：`--skills` 只是字符串比对，插件自己在 SKILL.md 里承认"无法分辨真读过
-    # 还是抄了个名字"。这里提供一个可选的强证据通道：
-    #   result.skills_read_detail = [{"name": "nature-writing", "sha256": "..."}]
-    # 哈希与磁盘上 SKILL.md 的哈希一致才算"确实拿到了该版本的内容"。
-    # 不设强制（否则所有现存 result 全废），但一旦提供就必须全对。
+    # 内容哈希校验——作用域必须说清（审计指出的过度承诺）：
+    #
+    #   它证明的是「你报告的那份 skill 内容 == 当前磁盘上那份」，**不是**
+    #   「你真的读过正文」。派发包里预填了哈希，子 Agent 不读正文也能抄过来，
+    #   所以哈希在原理上防不住转抄。诚实定位：**版本一致性校验**。
+    #
+    #   真正提高"读过"的门槛靠两点（本函数都做）：
+    #     ① detail 的 name 集合必须**覆盖** must_load（不能拿 1 条无关 skill 充数）；
+    #     ② 逐项与磁盘哈希比对（防"读了旧版本/记错内容"）。
+    #   仍无法证伪"抄哈希"，但把造假成本从"抄字符串"抬到"至少得跑一次 decode"，
+    #   且这是纯文件机制能达到的上限——再往上要宿主提供读取审计，插件做不到。
     detail_errors = []
     detail = result.get("skills_read_detail") if isinstance(result, dict) else None
     if isinstance(detail, list) and detail:
-        from state_defs import skill_is_resolvable
+        from state_defs import skill_is_resolvable, skill_basename as _sb
         verified = 0
+        covered: set[str] = set()
         for item in detail:
             if not isinstance(item, dict):
                 detail_errors.append("skills_read_detail 每项必须是对象 {name, sha256}")
@@ -471,7 +477,15 @@ def _check_read_skills(root, node, read_skills, result=None):
                     f"{name}: sha256 不匹配（声明 {claimed[:12]}… 实际 {real[:12]}…）"
                     f"——说明读的不是当前磁盘上那份 skill")
                 continue
+            covered.add(_sb(name).casefold())
             verified += 1
+        # 集合覆盖校验：detail 必须覆盖 must_load，否则"抄一条无关 skill 的哈希"
+        # 也能让 verified>0（审计实测这个空转能过）。
+        uncovered = [s for s in must_load if _sb(s).casefold() not in covered]
+        if uncovered and not missing:
+            detail_errors.append(
+                "skills_read_detail 未覆盖 must_load：" + ", ".join(uncovered)
+                + f"（detail 只覆盖了 {len(covered)}/{len(must_load)} 个）")
         if detail_errors:
             return {"manifest": "present", "must_load": must_load,
                     "declared": sorted(declared), "missing": missing, "ok": False,
@@ -549,6 +563,12 @@ def cmd_result_validate(args):
                       "status": result["status"], "artifacts": result["validated_artifacts"],
                       "skill_coverage": coverage},
                      ensure_ascii=False, indent=2))
+    if coverage.get("detail_errors"):
+        # skills_read_detail 哈希对不上 = 提供了伪造的"读取证据"，必须硬拒。
+        # 与"只声明名字"（warning）分级：不提供 detail 是兼容路径；
+        # 提供了却对不上就是伪证，不能降级成提醒。
+        sys.exit("[state_utils] 拒绝 result-validate：skills_read_detail 校验失败\n  - "
+                 + "\n  - ".join(coverage["detail_errors"]))
     if coverage.get("warning"):
         print(f"[state_utils] ⚠ {coverage['warning']}", file=sys.stderr)
 
@@ -558,6 +578,11 @@ def cmd_result_ingest(args):
     state = load_state(root)
     result = validate_result(root, _load_result(os.path.abspath(args.result)), args.node, args.run_id)
     node = result["node_id"]
+    # skills_read_detail 哈希不匹配 = 伪证，入库前直接拒（与 result-validate 同口径）。
+    _cov = result.get("skill_coverage") or {}
+    if _cov.get("detail_errors"):
+        sys.exit("[state_utils] 拒绝 result-ingest：skills_read_detail 校验失败\n  - "
+                 + "\n  - ".join(_cov["detail_errors"]))
     # 旧式文本信号（[PREREQ-REQUEST]/[REVIEW-REQUEST]/[ESCALATE]）自动转成请求单。
     # 存在理由：21 个 agent 文档都还在写这三种文本信号，但"主 Agent 读到并记住"不是
     # 机器保证。这里把它变成工单（可查/可计数/可阻断），文本仅作人读兜底。

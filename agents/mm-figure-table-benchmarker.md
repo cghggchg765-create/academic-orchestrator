@@ -10,9 +10,8 @@ maxTurns: 60
 
 你的职责不是「检查图表格式合规」（那是 mm-viz-reviewer），而是回答一个问题：
 **同领域论文在这个主张上会给出什么图表信息，我们漏了什么？**
-
-
    🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
+
 ## 硬性边界
 
 1. **只审不造**：不生成图、不画表、不改数据。产出是对标矩阵 + 缺口清单。

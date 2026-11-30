@@ -186,7 +186,10 @@ verdict 规则：总分 ≥ pass（termination 配置，默认 7.0）且无 P0 �
 
 2. 执行（或请 orchestrator 执行）：
 ```
-python state/state_utils.py node-review <N4|N5> --agent mm-code-reviewer --result <PASS|FAIL> --skills "mm-iteration-engine,mm-algorithm-dev,code-review" --summary "<总分与关键问题摘要>"
+# N4 审阅
+python state/state_utils.py node-review N4 --agent mm-code-reviewer --result <PASS|FAIL> --skills "mm-iteration-engine,mm-algorithm-dev,code-review" --summary "<总分与关键问题摘要>"
+# N5 审阅（多一个 mm-model-tuning，漏了会被 require_review_skills 拒绝）
+python state/state_utils.py node-review N5 --agent mm-code-reviewer --result <PASS|FAIL> --skills "mm-iteration-engine,mm-algorithm-dev,code-review,mm-model-tuning" --summary "<总分与关键问题摘要>"
 ```
 3. N4 评分若为迭代轮次，同时执行 `round-score` 与 `round-decide`（由 orchestrator 执行）。
 

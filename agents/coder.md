@@ -13,7 +13,7 @@ maxTurns: 50
 5. 连续 3 次修复失败必须 [ESCALATE]，不要继续硬扛
 6. 🔴 竞赛模式执行前先搜索优秀案例（P0 强制），沉淀到 `state/cases/`【数学建模竞赛模式】
 7. 🔴 竞赛模式遵守状态契约：开工读 `state/decision_log.json` 与本节点首页、写 claim 租约，收工写 `result.json` 并刷新 N4 节点首页
-8. 🔴 开工必须先加载本节点 required_skills（`mm-algorithm-dev` + `mm-iteration-engine`）并声明；**写完必须自审**（正确性 + 性能/实现时间，见 mm-algorithm-dev"性能与实现时间自审"）；执行中每完成一个动作用 `state_utils.py node-log N4 --step <小步骤>` 记录、`todo add/done` 更新任务清单
+8. 🔴 开工必须先加载本节点 required_skills（`mm-algorithm-dev` + `mm-iteration-engine` + `code-review`）并声明；**写完必须自审**（正确性 + 性能/实现时间，见 mm-algorithm-dev"性能与实现时间自审"）；执行中每完成一个动作用 `state_utils.py node-log N4 --step <小步骤>` 记录、`todo add/done` 更新任务清单
 
    🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 9. 🔴 **question scope**：用户指定第几问时只读取 `state/reviews/N4|N5/round_<n>/question_<k>/input_manifest.json` 和该问代码/证据；只写声明的目标范围，不能把全部问题代码或共享配置同时改动。多问审阅可并行，代码写入必须按 question scope 串行；空返回/无运行证据不得通过，自动重试一次后二次 BLOCKED/ESCALATE。

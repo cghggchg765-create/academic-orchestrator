@@ -1,7 +1,7 @@
 {
   "_comment": "能力词表（协调层唯一持有的知识）。本文件只描述『需要什么能力』，绝不记录任何具体 skill 名称。具体用哪个 skill 由 skill_router 在运行时扫描本机已装 skill 的 description 后匹配得出——因此专业 skill 升级、替换、新增都不需要改动本插件。",
   "schema_version": "1.0",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "capabilities": [
     {
       "id": "paper.writing",
@@ -366,7 +366,9 @@
       "output_kinds": [
         "prose",
         "audit_report"
-      ]
+      ],
+      "executor_agent": "humanize",
+      "notes": "仅供 humanize 子代理执行（humanizer 技能自述仅供 humanize 加载）。审阅者不得自行加载，只核对 humanize 产出的报告。"
     },
     {
       "id": "figure.data",
@@ -1089,7 +1091,6 @@
       "paper.review",
       "integrity.audit",
       "citation.audit",
-      "deai",
       "figure.benchmark",
       "deliver.pdf",
       "submission.package",
@@ -1147,5 +1148,5 @@
     ],
     "specificity_weight": 1.0
   },
-  "_changelog": "2.1.0: 补 6 个 nature 家族独有职责对应的能力（paper.reading 精读/paper.translation 翻译/experiment.log 实验日志/submission.package 投稿声明/figure.stats 图表统计核查/proposal.write 开题）。原 25 个能力没有这些位置，23 个 nature-* 只能挤进相近能力、被 per_capability_primary=1 挤掉，导致实际只用上 3 个。补的是「能力」不是「给 nature 开后门」。\n2.0.0: 关键词从「任务标题」改为「任务标题 + 词根」双层，修复 plan_for_task 全 0（自然语言描述命中不了完整短语）；新增 code.dev / model.build 两个能力并补全 N4 等空的 stage_capabilities；给 paper.revision 等加 anti_keywords 防跨域错配（原 paper.revision 会命中 nocobase-revision、integrity.audit 会命中市场调研）；按各 skill 真实职责补入 nature-* 家族与 autoresearch 的用词。"
+  "_changelog": "2.1.1: 修 N8 死锁 —— deai 能力曾让 humanizer 进 N8 must_load，而 reviewer.md 明令禁止加载 humanizer（该技能自称仅供 humanize 代理加载），三方互斥导致「加载违规、不加载门禁拒」。deai 改为 executor_agent=humanize，从 N8 阶段能力中移除，审阅侧只核对报告。\n2.1.0: 补 6 个 nature 家族独有职责对应的能力（paper.reading 精读/paper.translation 翻译/experiment.log 实验日志/submission.package 投稿声明/figure.stats 图表统计核查/proposal.write 开题）。原 25 个能力没有这些位置，23 个 nature-* 只能挤进相近能力、被 per_capability_primary=1 挤掉，导致实际只用上 3 个。补的是「能力」不是「给 nature 开后门」。\n2.0.0: 关键词从「任务标题」改为「任务标题 + 词根」双层，修复 plan_for_task 全 0（自然语言描述命中不了完整短语）；新增 code.dev / model.build 两个能力并补全 N4 等空的 stage_capabilities；给 paper.revision 等加 anti_keywords 防跨域错配（原 paper.revision 会命中 nocobase-revision、integrity.audit 会命中市场调研）；按各 skill 真实职责补入 nature-* 家族与 autoresearch 的用词。"
 }
