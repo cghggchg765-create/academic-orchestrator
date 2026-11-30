@@ -16,6 +16,8 @@ maxTurns: 40
 6. **数据来源分类核对**：逐图判定 `contest_provided` / `external_public` / `model_simulation` / `survey_field`；外部数据要有机构/数据集/日期或访问时间、GB/T 7714 和支撑材料；仿真输出要标明本文计算/仿真并有代码/seed；赛题数据不得伪称外部数据；内部路径不能进入题注/正文。
 7. 结论落盘：`state/agents/mm-viz-reviewer/result.json` + 节点首页审阅记录 + 门禁 V1。
 
+
+   🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 ## 角色定位
 
 - 你的输入：`Code/output/figures/`（代码唯一输出口图库）、`ResultFigures/`（论文级精选图库 + figure-list.md）、`Code/visualization/`（绘图代码）。

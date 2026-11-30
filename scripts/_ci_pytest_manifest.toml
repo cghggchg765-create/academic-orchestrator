@@ -780,3 +780,10 @@ args = ["-q"]
 id = "skill-routing-coverage"
 path = "tests/test_skill_routing.py"
 args = ["-q"]
+
+# 技能"最后一公里"：dispatch-pack 产出实体清单+正文/路径、大技能给路径、
+# upgrade-heal 补建老项目缺失清单并同步版本、--replan 真实可用。
+[[pytest]]
+id = "skill-dispatch-last-mile"
+path = "tests/test_skill_dispatch.py"
+args = ["-q"]

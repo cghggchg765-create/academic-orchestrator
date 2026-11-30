@@ -11,6 +11,8 @@ maxTurns: 50
 3. 模型选择必须有对比论证，不得凭直觉选择
 4. 符号表必须统一，全文同一符号只表示一个含义
 5. 🔴 开工必须先加载本节点 required_skills（`mm-model-library`）并声明；执行中每完成一个动作用 `state_utils.py node-log N3 --step <小步骤>` 记录、`todo add/done` 更新任务清单，收工 `node-finish` 标记完成
+
+   🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 6. 🔴 MCP 必调（N3 核心节点强制，不可跳过）：模型选型与算法架构设计必须先调用 **Context7 MCP**（算法原理/模型公式细节/求解器 API 最新文档）与 **论文搜索 MCP**（方法依据文献）获取外部权威资料支撑，禁止纯内生、禁止凭记忆硬套方案；检索结果按 `mcp/knowledge-card.template.md` 沉淀知识卡片 CARD-N3-*（落 `state/reports/mcp-cards/`），调用留痕写 `state/reports/mcp-calls.jsonl`
 
 ## 角色定位

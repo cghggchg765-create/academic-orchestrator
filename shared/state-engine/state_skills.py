@@ -19,7 +19,7 @@ import sys
 
 from state_defs import (
     NODES, STATE_DIR, load_state, now_iso, save_json_atomic, save_state,
-    skill_basename, normalized_skill_set,
+    save_text_atomic, skill_basename, normalized_skill_set,
 )
 
 ROUTING_DIR = os.path.join(STATE_DIR, "skill-routing")
@@ -259,3 +259,233 @@ def require_skill_manifest(root: str, node: str) -> dict | None:
         return None
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
+
+
+# ---------------------------------------------------------------- 派发包生成
+#
+# 为什么需要这个命令（三份审计的共同结论）：
+#   技能的"最后一公里"是断的——路由能算出 must_load，但主 Agent 派发子 Agent 时，
+#   prompt 模板里只有一句"skill=... 读 state/skill-routing/N1.json 的 must_load 全部"
+#   （一个文件名指代），既没有清单实体、也没有技能正文；而 21 个 agent 定义里
+#   对 must_load 零提及。于是子 Agent 只读它自己硬编码的那几个 skill，
+#   专业 skill 库（本机 1172 个）形同虚设。
+#
+#   约束：N7 的 primary 技能正文合计 112 KB，不能整包塞进 prompt；
+#   实测 85% 的 skill 正文 ≤20KB。所以按体积自动选"注入正文"还是"给路径"。
+
+PACK_INLINE_LIMIT_BYTES = 20_480   # 单 skill 正文 ≤20KB 视为"可注入"（供文档说明）
+PACK_TOTAL_LIMIT_BYTES = 60_000    # 整包注入上限，超出则全部降级为路径
+
+
+def _resolve_skill_path(name: str, root: str) -> str:
+    """解析 skill 的 SKILL.md 路径。
+
+    不复用 `skill_context.resolve` 的 import——它在 state_utils 的子进程里
+    可能因 sys.path 与循环导入失败（实测 `mm-problem-analysis` 因此被判"未解析到"）。
+    这里直接内联同一套搜索顺序，只依赖 os.path。
+    """
+    bare = name.split(":")[-1]
+    roots: list[str] = []
+    env_roots = os.environ.get("MM_SKILL_ROOTS") or os.environ.get("PIPELINE_SKILLS_ROOTS")
+    if env_roots:
+        roots.extend(p for p in env_roots.split(os.pathsep) if p.strip())
+    home = os.path.expanduser("~")
+    roots.extend([os.path.join(home, ".zcode", "skills"),
+                  os.path.join(home, ".agents", "skills")])
+    plugin_root = os.environ.get("ZCODE_PLUGIN_ROOT")
+    if plugin_root:
+        roots.append(os.path.join(plugin_root, "skills"))
+    roots.extend([os.path.join(root, ".zcode", "skills"),
+                  os.path.join(root, ".agents", "skills")])
+    # 插件缓存根（含本插件与所有已装插件）
+    cache = os.path.join(home, ".zcode", "cli", "plugins", "cache")
+    if os.path.isdir(cache):
+        for market in os.listdir(cache):
+            mdir = os.path.join(cache, market)
+            if not os.path.isdir(mdir):
+                continue
+            for pkg in os.listdir(mdir):
+                pdir = os.path.join(mdir, pkg)
+                if not os.path.isdir(pdir):
+                    continue
+                try:
+                    versions = [v for v in os.listdir(pdir) if os.path.isdir(os.path.join(pdir, v))]
+                except OSError:
+                    continue
+                for v in versions:
+                    for sub in ("skills", ""):
+                        cand = os.path.join(pdir, v, sub) if sub else os.path.join(pdir, v)
+                        if os.path.isdir(cand):
+                            roots.append(cand)
+
+    for base in roots:
+        if not os.path.isdir(base):
+            continue
+        # 三种真实布局：<root>/<name>/SKILL.md、<root>/skills/<name>/SKILL.md、<root>/<name>.md
+        for cand in (os.path.join(base, bare, "SKILL.md"),
+                     os.path.join(base, "skills", bare, "SKILL.md")):
+            if os.path.isfile(cand):
+                return cand
+    return ""
+
+
+def _strip_frontmatter(text: str) -> str:
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            return text[end + 4:].lstrip("\n")
+    return text
+
+
+def build_dispatch_pack(root: str, node: str, *, inline: bool | None = None,
+                        max_bytes: int = PACK_TOTAL_LIMIT_BYTES) -> str:
+    """生成可直接粘进派发 prompt 的技能包（Markdown）。"""
+    manifest = require_skill_manifest(root, node)
+    info = NODES.get(node, {})
+    if manifest is None:
+        return (
+            f"# 技能派发包 — {node}\n\n"
+            f"⚠ 本节点没有 skill 派发清单（state/skill-routing/{node}.json）。\n"
+            f"  先生成：python state/state_utils.py skill-plan {node} --apply\n"
+            f"  （node-start 在清单缺失时也会自动补建）\n"
+        )
+
+    must = manifest.get("must_load") or []
+    resolved = []
+    for name in must:
+        path = _resolve_skill_path(name, root)
+        body = ""
+        if path:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    body = _strip_frontmatter(fh.read())
+            except OSError:
+                path = ""
+        resolved.append((name, path, body))
+
+    total = sum(len(b.encode("utf-8")) for _n, _p, b in resolved if b)
+    # 逐 skill 决策而不是全有全无：大 skill（如 latex-guard 63KB）给路径，
+    # 小 skill 内联。全部降级会让子 Agent 要多 Read 七八次；
+    # 全部内联又会把 prompt 撑爆（N7 primary 合计 112KB）。
+    inline_flags: list[bool] = []
+    budget = max_bytes
+    for name, path, body in resolved:
+        size = len(body.encode("utf-8")) if body else 0
+        if inline is True:
+            inline_flags.append(bool(path))
+        elif inline is False:
+            inline_flags.append(False)
+        elif path and size and size <= PACK_INLINE_LIMIT_BYTES and size <= budget:
+            inline_flags.append(True)
+            budget -= size
+        else:
+            inline_flags.append(False)
+    inlined_count = sum(1 for f in inline_flags if f)
+    inlined_bytes = sum(len(b.encode("utf-8")) for (n, p, b), f in zip(resolved, inline_flags) if f)
+
+    lines = [
+        f"# 技能派发包 — {node} {info.get('name', '')}",
+        "",
+        f"- 执行 Agent：`{info.get('executor', '?')}`（必须用它，不得用 general-purpose 代做）",
+        f"- 配对审阅：`{info.get('reviewer') or '-'}`",
+        f"- 门禁：{', '.join(info.get('gates') or []) or '-'}",
+        f"- 清单：`state/skill-routing/{node}.json`（must_load 共 {len(must)} 个，"
+        f"生成于 {manifest.get('generated_at')}）",
+        "",
+        "## 必须加载的 skill（must_load）",
+        "",
+        "| # | skill | 获取方式 |",
+        "|---|-------|---------|",
+    ]
+    for i, ((name, path, body), flag) in enumerate(zip(resolved, inline_flags), 1):
+        if not path:
+            how = "⚠ 未解析到文件（按公开口径等价执行并声明）"
+        elif flag:
+            how = f"正文见 §{i}（已内联）"
+        else:
+            how = f"`{path}`（先 Read 再开工）"
+        lines.append(f"| {i} | `{name}` | {how} |")
+
+    lines.append("")
+    lines.append(f"> 内联 {inlined_count}/{len(resolved)} 个正文（合计 "
+                 f"{inlined_bytes // 1024} KB）；其余给路径，**每个都必须先 Read 再开工**，"
+                 f"不得只凭记忆执行。")
+    lines.append("")
+    for i, ((name, path, body), flag) in enumerate(zip(resolved, inline_flags), 1):
+        if flag and body:
+            lines.append(f"## §{i} {name}")
+            lines.append("")
+            lines.append(body.strip())
+            lines.append("")
+        elif path:
+            lines.append(f"§{i} `{name}` → `{path}`")
+    if any(not f and p for (n, p, b), f in zip(resolved, inline_flags)):
+        lines.append("")
+
+    supporting = manifest.get("supporting_skills") or []
+    if supporting:
+        lines.append("## 建议参考（supporting，非必须）")
+        lines.append("")
+        lines.append("遇到相关场景时按需 Read：" + "、".join(f"`{s}`" for s in supporting[:8]))
+        lines.append("")
+
+    lines.extend([
+        "## 加载纪律（不遵守视为无效交付）",
+        "",
+        "1. 上表每个 skill **必须真的读取**，不得只在 `--skills` 里写名字。",
+        "2. 完成后在 `result.json` 回填 `skills_read`（数组），并在产出开头声明"
+        "`已加载：<skill 列表>`。",
+        "3. 确实解析不到 → 按该 skill 公开口径等价执行，并声明"
+        "`Skill 不可用；已按 <名> 的公开口径等价执行`，**不得假装加载**。",
+        "4. 本节点开出的 blocking 请求未处理前，`node-finish` 会被拒绝。",
+        "",
+        "### 可选：提交读取证据（强校验）",
+        "",
+        "在 `result.json` 增加 `skills_read_detail` 可让门禁验证你读的确实是当前磁盘上那份：",
+        "",
+        "```json",
+        '"skills_read_detail": [',
+    ])
+    for name, path, _body in resolved:
+        digest = ""
+        if path:
+            try:
+                import hashlib
+                with open(path, "rb") as fh:
+                    digest = hashlib.sha256(fh.read()).hexdigest()
+            except OSError:
+                digest = ""
+        lines.append(f'  {{"name": "{name}", "sha256": "{digest}"}},')
+    lines.extend([
+        "]",
+        "```",
+        "",
+        "（哈希已按当前磁盘内容预填；若你改过 skill 文件，哈希会不匹配并被拒绝。）",
+        "",
+        f"<!-- 生成命令: python state/state_utils.py dispatch-pack {node} -->",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+def cmd_dispatch_pack(args):
+    root = os.path.abspath(args.dir)
+    node = args.node
+    if node not in NODES:
+        sys.exit(f"[state_utils] 未知节点: {node}")
+    inline: bool | None = None
+    if getattr(args, "inline", False):
+        inline = True
+    elif getattr(args, "paths", False):
+        inline = False
+    pack = build_dispatch_pack(root, node, inline=inline,
+                               max_bytes=int(getattr(args, "max_bytes", PACK_TOTAL_LIMIT_BYTES)
+                                             or PACK_TOTAL_LIMIT_BYTES))
+    out = getattr(args, "out", "")
+    if out:
+        out_path = out if os.path.isabs(out) else os.path.join(root, out)
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        save_text_atomic(out_path, pack)
+        print(f"[state_utils] 派发包已写入: {os.path.relpath(out_path, root)}"
+              f"（{len(pack.encode('utf-8')) // 1024} KB）")
+    else:
+        sys.stdout.write(pack)

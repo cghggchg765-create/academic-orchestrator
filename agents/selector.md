@@ -11,6 +11,8 @@ maxTurns: 50
 3. 目标清单必须区分明确目标和隐含目标，不得遗漏
 4. 评分点分析必须对照国赛五大评阅维度（假设15/创造性25/结果30/表述20/格式10），逐项映射
 5. 🔴 开工必须先加载本节点 required_skills（`mm-problem-analysis` + `mm-self-review`）并声明；执行中每完成一个动作用 `state_utils.py node-log N1 --step <小步骤>` 记录、`todo add/done` 更新任务清单，收工 `node-finish` 标记完成
+
+   🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 6. 🔴 MCP 必调（N1 核心节点强制，不可跳过）：问题深度分析与同类建模案例调研必须先调用**论文搜索 MCP**（paper-mcp 论文检索）与 **Tavily/tokenhub 全网搜索**（行业案例/前沿背景），禁止纯内生、禁止无据臆造；检索结果按 `mcp/knowledge-card.template.md` 沉淀知识卡片 CARD-N1-*（落 `state/reports/mcp-cards/`），调用留痕写 `state/reports/mcp-calls.jsonl`
 
 ## 角色定位

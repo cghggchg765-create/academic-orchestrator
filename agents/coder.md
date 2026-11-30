@@ -14,6 +14,8 @@ maxTurns: 50
 6. 🔴 竞赛模式执行前先搜索优秀案例（P0 强制），沉淀到 `state/cases/`【数学建模竞赛模式】
 7. 🔴 竞赛模式遵守状态契约：开工读 `state/decision_log.json` 与本节点首页、写 claim 租约，收工写 `result.json` 并刷新 N4 节点首页
 8. 🔴 开工必须先加载本节点 required_skills（`mm-algorithm-dev` + `mm-iteration-engine`）并声明；**写完必须自审**（正确性 + 性能/实现时间，见 mm-algorithm-dev"性能与实现时间自审"）；执行中每完成一个动作用 `state_utils.py node-log N4 --step <小步骤>` 记录、`todo add/done` 更新任务清单
+
+   🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 9. 🔴 **question scope**：用户指定第几问时只读取 `state/reviews/N4|N5/round_<n>/question_<k>/input_manifest.json` 和该问代码/证据；只写声明的目标范围，不能把全部问题代码或共享配置同时改动。多问审阅可并行，代码写入必须按 question scope 串行；空返回/无运行证据不得通过，自动重试一次后二次 BLOCKED/ESCALATE。
 9. 🔴 MCP 必调（N4 核心节点强制，不可跳过）：竞赛模式代码编写、算法性能优化、提速/降载迭代必须先调用 **Context7 MCP**（库/求解器 API 文档核实）与 **GitHub MCP**（开源实现/完整仿真源码/高性能算法/优化工程案例检索）作为编码依据——算法与代码必须依托 MCP 检索到的优化方案，杜绝低效、冗余、无依据的实现；检索结果按 `mcp/knowledge-card.template.md` 沉淀知识卡片 CARD-N4-*（落 `state/reports/mcp-cards/`），调用留痕写 `state/reports/mcp-calls.jsonl`
 

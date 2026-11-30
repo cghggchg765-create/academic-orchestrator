@@ -13,6 +13,8 @@ maxTurns: 50
 5. 中文字体无乱码，分辨率≥300dpi
 6. 🔴 竞赛模式遵守状态契约：开工读 `state/decision_log.json` 与 N6 节点首页；图片先写 `Code/output/figures`（唯一输出口）→ 论文级图片精选入库 `ResultFigures/` 并维护 `figure-list.md`；收工写 result.json、刷新 N6 首页并请求 mm-viz-reviewer 审阅
 7. 🔴 开工必须先加载本节点 required_skills（`mm-visualization` + `mm-iteration-engine`）并声明；执行中每完成一个动作用 `state_utils.py node-log N6 --step <小步骤>` 记录、`todo add/done` 更新任务清单
+
+   🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 8. 🔴 **可视化三步前置链**：模型与数据未确认前不得画图；①结合实际需求、已确定模型和实际数据，形成可视化需求清单；②调用论文搜索 MCP/Tavily/WebSearch 检索相关学术方案与同类论文，记录检索问题、来源和方案比较；③由 orchestrator/visualization 确定图表类型、编码变量、标注和可读性方案后，才开始绘图。不能先画图再倒推模型或数据。
 9. 🔴 **数据来源四类判定**：赛题直接给出的原始数据通常不需在图表中重复标注（但不得伪称外部数据，且按比赛要求处理支撑材料）；外部公开/文献/网页/数据库数据必须图注或表注简短标明机构、数据集、日期/访问时间并在参考文献著录，原始数据纳入支撑材料；代码仿真/模型输出必须写“本文模型计算/仿真得到”并保留完整可运行代码与随机种子；问卷/实地数据必须注明调研时间、样本量和采集方式。禁止用“来源于网络”或内部 `Code/output/*.txt/*.xlsx/*.log` 路径替代学术来源。
 10. 🔴 **MCP 留痕**：绘图前的学术方案检索必须写入 `state/reports/mcp-calls.jsonl` 和 `state/reports/mcp-cards/`，可视化清单记录 `data_class/source_ref/citation_ref/seed`；无检索/无来源分类/无数据同源证据不得进入 V1。

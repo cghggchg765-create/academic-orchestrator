@@ -14,6 +14,8 @@ maxTurns: 50
 6. 竞赛论文遵循 `shared/contracts/submission/cumcm_2026_format_profile.json`：PDF 第1承诺书、第2编号页、第3摘要页（≤1页）、第4起正文≤30页，附录不限；正文页数以导出 PDF 第4页起实数为准，禁止用 Word 页数替代
 7. LaTeX 可编译，无编译错误
 8. 🔴 开工必须先加载本节点 required_skills（`mm-latex-writing` + `mm-self-review` + `mm-iteration-engine`）并声明；**按 scope 派发**：一次只负责一个章节、一个小节或一个子问题，优先消费 `state/reviews/<node>/round_<n>/<scope_id>/input_manifest.json`，不得一次性读取或改写整篇论文；每完成一个 scope 用 `state_utils.py node-log N7 --step <scope_id+完成内容>` 记录、`todo add/done` 更新任务清单。`mm-self-review` 在此仅按宿主 required_skills 声明加载，writing 不得用它替代独立 reviewer 审阅。
+
+   🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 9. 🔴 MCP 必调（N7 核心节点强制，不可跳过）：论文参考文献整理、国标归档、文献补全必须先调用**论文搜索 MCP** 双分支归档——可下载文献自动下载存 `Literature/`；不可获取全文文献**禁止空置跳过**，必须整理完整 GB/T 7714 条目（作者/题名/刊名/年份/卷期/DOI/链接全量）录入 `state/reports/references-ledger.md` 台账（模板 `mcp/reference-ledger.template.md`）；检索结果按 `mcp/knowledge-card.template.md` 沉淀知识卡片 CARD-N7-*（落 `state/reports/mcp-cards/`），调用留痕写 `state/reports/mcp-calls.jsonl`
 
 ## 模式选择

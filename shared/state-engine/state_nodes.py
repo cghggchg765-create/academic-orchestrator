@@ -2,6 +2,50 @@
 from state_defs import *  # noqa: F401,F403
 from state_scaffold import *  # noqa: F401,F403
 
+def _skill_library_changed_since(root, manifest_path):
+    """技能库自清单生成后是否变化（新装/删除/更新 skill）。
+
+    判定用"数量 + 最新 mtime"两个廉价指标，不逐个哈希（1172 个 skill 太重）。
+    宁可多扫一次（代价是几秒）也不要漏掉用户新装的 skill——原实现"清单存在就
+    永不重扫"，导致装了一堆专业 skill 却永远进不了 must_load。
+    """
+    import time as _time
+    try:
+        manifest_mtime = os.path.getmtime(manifest_path)
+    except OSError:
+        return True
+    # 与 skill_discovery 的扫描根保持一致（用它的 skill_roots，避免两套口径）
+    here = os.path.dirname(os.path.abspath(__file__))
+    roots = []
+    try:
+        sys.path.insert(0, os.path.join(here, "..", "skill-routing"))
+        import skill_discovery
+        roots = [str(r) for r in skill_discovery.skill_roots(root)]
+    except Exception:  # noqa: BLE001 - 拿不到根就退化为"没变化"
+        return False
+    count = 0
+    newest = 0.0
+    for base in roots:
+        if not os.path.isdir(base):
+            continue
+        try:
+            entries = os.listdir(base)
+        except OSError:
+            continue
+        for name in entries:
+            sk = os.path.join(base, name, "SKILL.md")
+            if os.path.isfile(sk):
+                count += 1
+                try:
+                    newest = max(newest, os.path.getmtime(sk))
+                except OSError:
+                    pass
+    if count == 0:
+        return False
+    # 有新 skill 比清单新 → 需要重扫
+    return newest > manifest_mtime + 1.0
+
+
 def cmd_node_start(args):
     root = os.path.abspath(args.dir)
     require_node(args.node)
@@ -89,10 +133,20 @@ def cmd_node_start(args):
                 "at": now_iso(), "reason": "node-start --no-skill-routing",
             }
         else:
-            if getattr(args, "replan", False) or not os.path.isfile(manifest_path):
+            # 重扫条件（任一命中）：
+            #   ① --replan 显式要求；② 清单不存在；③ 技能库自清单生成后发生了变化。
+            # ③ 是关键：原实现"清单存在就永不重扫"，用户新装 skill 后
+            # node-start 毫无反应（文档却承诺"下次 node-start 自动重新扫描"）。
+            need_replan = bool(getattr(args, "replan", False)) or not os.path.isfile(manifest_path)
+            if not need_replan:
+                need_replan = _skill_library_changed_since(root, manifest_path)
+                if need_replan:
+                    print("[state_utils] ℹ 检测到技能库变化（新装/更新 skill），重建派发清单",
+                          file=sys.stderr)
+            if need_replan:
                 try:
                     from state_skills import build_manifest
-                    manifest = build_manifest(root, node)
+                    manifest = build_manifest(root, node, task=getattr(args, "task", "") or "")
                     os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
                     save_json_atomic(manifest_path, manifest)
                     print(f"[state_utils] 已生成本节点专业 skill 派发清单: "
@@ -102,6 +156,10 @@ def cmd_node_start(args):
                     if manifest.get("unresolved"):
                         print("[state_utils] ⚠ 本机无匹配 skill 的能力: "
                               + "；".join(manifest["unresolved"]))
+                    # 把"下一步该干什么"直接印出来：审计发现主 Agent 拿到清单后
+                    # 仍只写一句文件名指代，子 Agent 因此拿不到正文。
+                    print(f"[state_utils] 🔴 派发前必须先生成技能包（含正文/路径）：\n"
+                          f"    python state/state_utils.py dispatch-pack {node}")
                 except Exception as exc:  # 路由层缺失不应阻断建模主流程
                     print(f"[state_utils] ⚠ 技能路由不可用（{exc}）；本节点按 required_skills 执行")
             with open(manifest_path, encoding="utf-8") as fh:

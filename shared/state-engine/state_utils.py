@@ -120,6 +120,10 @@ def main():
     p.add_argument("node"); p.add_argument("--goal")
     p.add_argument("--no-skill-routing", action="store_true",
                    help="豁免技能派发清单门禁（离线/试验环境；豁免会留痕到节点记录）")
+    p.add_argument("--replan", action="store_true",
+                   help="强制重新扫描本机 skill 并重建派发清单（新装 skill 后用这个刷新）")
+    p.add_argument("--task", default="",
+                   help="可选的本次任务描述；给了就走「按任务文本识别能力」而不是按阶段预设")
     p.add_argument("--dir", default=".")
     p.set_defaults(func=cmd_node_start)
 
@@ -561,6 +565,17 @@ def main():
     p.add_argument("--require-manifest", action="store_true", help="缺少派发清单时直接失败（默认按未启用处理）")
     p.add_argument("--dir", default=".")
     p.set_defaults(func=cmd_skill_audit)
+
+    p = sub.add_parser("dispatch-pack",
+                       help="生成可直接粘进 Agent 派发 prompt 的技能包（含正文或路径）")
+    p.add_argument("node", choices=list(NODES))
+    p.add_argument("--inline", action="store_true", help="强制内联正文（忽略体积上限）")
+    p.add_argument("--paths", action="store_true", help="强制只给路径（不内联正文）")
+    p.add_argument("--max-bytes", type=int, default=60000,
+                   help="内联正文总量上限字节数，超出自动改给路径（默认 60000）")
+    p.add_argument("--out", default="", help="写入文件（相对项目根）；省略则打到 stdout")
+    p.add_argument("--dir", default=".")
+    p.set_defaults(func=cmd_dispatch_pack)
 
     args = parser.parse_args()
     args.func(args)

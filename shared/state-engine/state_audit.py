@@ -383,7 +383,7 @@ def validate_result(root, result, expected_node=None, expected_run=None):
     # agent 文档写 `read_skills`——两套并存，只认一个会让另一侧恒判"未声明"（契约空转）。
     # 两个键都读，优先 spec 名，缺则回退；两者给出时以并集为准（少报比漏报好）。
     declared = _declared_skills(result)
-    result["skill_coverage"] = _check_read_skills(root, node, declared)
+    result["skill_coverage"] = _check_read_skills(root, node, declared, result)
     return result
 
 
@@ -409,7 +409,7 @@ def _declared_skills(result):
     return out
 
 
-def _check_read_skills(root, node, read_skills):
+def _check_read_skills(root, node, read_skills, result=None):
     """比对 result.read_skills 与派发清单 must_load（覆盖/缺失/未声明三种状态）。"""
     manifest_path = os.path.join(root, STATE_DIR, "skill-routing", f"{node}.json")
     must_load = []
@@ -434,6 +434,54 @@ def _check_read_skills(root, node, read_skills):
     declared = normalized_skill_set([str(s) for s in read_skills])
     missing_keys = normalized_skill_set(must_load) - declared
     missing = [s for s in must_load if skill_basename(s) in missing_keys]
+    # 内容哈希校验（声明 → 真读）：仅当 result 提供 skills_read_detail 时执行。
+    # 背景：`--skills` 只是字符串比对，插件自己在 SKILL.md 里承认"无法分辨真读过
+    # 还是抄了个名字"。这里提供一个可选的强证据通道：
+    #   result.skills_read_detail = [{"name": "nature-writing", "sha256": "..."}]
+    # 哈希与磁盘上 SKILL.md 的哈希一致才算"确实拿到了该版本的内容"。
+    # 不设强制（否则所有现存 result 全废），但一旦提供就必须全对。
+    detail_errors = []
+    detail = result.get("skills_read_detail") if isinstance(result, dict) else None
+    if isinstance(detail, list) and detail:
+        from state_defs import skill_is_resolvable
+        verified = 0
+        for item in detail:
+            if not isinstance(item, dict):
+                detail_errors.append("skills_read_detail 每项必须是对象 {name, sha256}")
+                continue
+            name = str(item.get("name") or "").strip()
+            claimed = str(item.get("sha256") or "").strip().lower()
+            if not name:
+                detail_errors.append("skills_read_detail 项缺 name")
+                continue
+            ok, path = skill_is_resolvable(name, project=root)
+            if not ok or not path:
+                detail_errors.append(f"skill 无法解析到文件: {name}（声明读过就必须能定位）")
+                continue
+            try:
+                real = sha256_of(path)
+            except OSError as exc:
+                detail_errors.append(f"{name}: 读取失败 {exc}")
+                continue
+            if not claimed:
+                detail_errors.append(f"{name}: 给了 detail 项却没给 sha256")
+                continue
+            if claimed != real:
+                detail_errors.append(
+                    f"{name}: sha256 不匹配（声明 {claimed[:12]}… 实际 {real[:12]}…）"
+                    f"——说明读的不是当前磁盘上那份 skill")
+                continue
+            verified += 1
+        if detail_errors:
+            return {"manifest": "present", "must_load": must_load,
+                    "declared": sorted(declared), "missing": missing, "ok": False,
+                    "detail_verified": verified, "detail_errors": detail_errors,
+                    "warning": "skills_read_detail 校验失败：" + "；".join(detail_errors[:4])}
+        return {"manifest": "present", "must_load": must_load,
+                "declared": sorted(declared), "missing": missing, "ok": not missing,
+                "detail_verified": verified,
+                "warning": (f"result.read_skills 未覆盖派发清单 must_load：缺 {', '.join(missing)}"
+                            if missing else None)}
     return {"manifest": "present", "must_load": must_load,
             "declared": sorted(declared), "missing": missing, "ok": not missing,
             "warning": (f"result.read_skills 未覆盖派发清单 must_load：缺 {', '.join(missing)}"
@@ -941,9 +989,29 @@ def cmd_upgrade_heal(args):
     print(f"[state_utils] 迁移完成（{len(mig)} 项）。")
     # 补建（复用 project-repair 的 apply 路径）
     cmd_project_repair(argparse.Namespace(dir=args.dir, apply=True, source=args.source))
+    # skill_version 同步：老项目 meta 里记的是升级前的版本（实测见 1.8.0），
+    # 不更新会让"是否已迁移"永远判错，也让 project-audit 的版本一致性检查失效。
+    bump = _sync_skill_version(root)
+    if bump.get("changed"):
+        print(f"[state_utils] skill_version: {bump['from']} -> {bump['to']}")
     # 复检
     print("[state_utils] === 复检（project-audit）===")
     cmd_project_audit(argparse.Namespace(dir=args.dir, source=args.source))
+
+
+def _sync_skill_version(root):
+    """把 meta.skill_version 升到当前插件版本（幂等）。"""
+    try:
+        state = load_state(root)
+    except (OSError, ValueError) as exc:
+        return {"changed": False, "error": str(exc)}
+    meta = state.setdefault("meta", {})
+    old = meta.get("skill_version")
+    if old == CURRENT_SKILL_VERSION:
+        return {"changed": False, "from": old, "to": CURRENT_SKILL_VERSION}
+    meta["skill_version"] = CURRENT_SKILL_VERSION
+    save_state(root, state)
+    return {"changed": True, "from": old, "to": CURRENT_SKILL_VERSION}
 
 
 def check_state_authenticity(root):
@@ -1589,6 +1657,22 @@ def cmd_project_repair(args):
     lock = audit_problem_lock(root, args.source)
     if not lock["exists"] or lock["drift"]:
         plan["blocked"].append("题目事实锁定缺失或漂移：需先阅读题目并用 problem_guard.py create 重新锁定（自动修复需人工/Agent 事实，不代填）")
+    # 升级迁移：补建缺失的 skill-routing 清单（老项目升级后不会重跑 node-start，
+    # 清单永远不生成 → 主 Agent 不知道要加载哪些专业 skill）。判定"已开工但无清单"。
+    from state_defs import NODES as _N
+    _state = load_state(root)
+    _routing_dir = os.path.join(root, STATE_DIR, "skill-routing")
+    _missing = []
+    for _nid in _N:
+        if _nid == "N0":
+            continue
+        _st = (_state.get("nodes", {}).get(_nid) or {}).get("status", "pending")
+        if _st in {"pending", "not_applicable"}:
+            continue
+        if not os.path.isfile(os.path.join(_routing_dir, f"{_nid}.json")):
+            _missing.append(_nid)
+    if _missing:
+        plan["actions"].append(f"重建 skill-routing 清单 {','.join(_missing)}")
     if not args.apply:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         print("预览模式：未修改文件。确认后追加 --apply。", flush=True)
@@ -1622,7 +1706,48 @@ def cmd_project_repair(args):
             save_json_atomic(os.path.join(root, REGISTRY_FILE), registry)
         elif action.startswith("补建"):
             save_text_atomic(os.path.join(root, STATE_DIR, "human_checkpoint.md"), HUMAN_CHECKPOINT)
+        elif action.startswith("重建 skill-routing"):
+            _rebuild_skill_routing(root)
     plan["applied"] = True
     print(json.dumps(plan, ensure_ascii=False, indent=2))
+
+
+def _rebuild_skill_routing(root):
+    """为已开工的节点补建 skill-routing 清单（升级迁移）。
+
+    真实事故：一个跑到 N4、已过 4 个门禁的项目，`state/skill-routing/` 里
+    只有路由代码框架、**没有任何 N*.json 清单**，`meta.skill_version` 还是 1.8.0。
+    后果：`node-start` 时没有清单可读 → 主 Agent 不知道本次该加载哪些专业 skill
+    → 子 Agent 拿不到 must_load → 全程凭通用知识干活（用户反馈的"没用上 skill"）。
+
+    根因：`skill-routing` 清单只在 `node-start` 时生成，而老项目升级后不会重跑
+    node-start（节点已 completed/in_progress）；`upgrade-heal` 又只补目录和文件，
+    从不补清单。此处按"已开工或已完成"的节点批量补建。
+    """
+    from state_skills import build_manifest
+    built, failed = [], []
+    try:
+        state = load_state(root)
+    except (OSError, ValueError):
+        return {"built": [], "failed": ["state 读取失败"]}
+    for nid in NODES:
+        if nid == "N0":
+            continue
+        status = (state.get("nodes", {}).get(nid) or {}).get("status", "pending")
+        manifest_path = os.path.join(root, STATE_DIR, "skill-routing", f"{nid}.json")
+        if status == "pending" and os.path.isfile(manifest_path):
+            continue  # 未开工且已有清单：不覆盖（避免冲掉人工 --capability 追加）
+        if status == "pending" and not os.path.isfile(manifest_path):
+            continue  # 未开工且无清单：等 node-start 自然生成，不提前造
+        try:
+            m = build_manifest(root, nid)
+            # build_manifest 只返回数据、不落盘（写盘原本只在 cmd_skill_plan --apply 里），
+            # 这里必须显式写，否则"重建清单"只打印不产出（实测踩过）。
+            os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
+            save_json_atomic(manifest_path, m)
+            built.append({"node": nid, "must_load": m.get("must_load", [])})
+        except Exception as exc:  # noqa: BLE001 - 单节点失败不阻断其余
+            failed.append(f"{nid}: {exc}")
+    return {"built": built, "failed": failed}
 
 

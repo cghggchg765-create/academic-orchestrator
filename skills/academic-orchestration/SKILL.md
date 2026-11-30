@@ -568,27 +568,59 @@ python scripts/skill_context.py --name code-review --resolve-only
 5. 🔴 **审阅-修改-再审阅循环（所有任务统一执行路径）**：每个节点"① 派发配对独立审阅 Agent（先读 skill）→ ② PASS 落门禁完成 / FAIL（附 evidence）→ ③ 派发修改 Agent（=执行 Agent，先加载本节点 skill）按 feedback 逐条修改 → ④ 再审阅往复（≤2 次，空修改打回，超限 BLOCKED/ESCALATE）"；未审阅不得标 completed（audit 的 unreviewed_completion 检测）；整体系列任务 = 每个阶段各自完成该循环后进入下一阶段。
 
 ### 委托模板
-数学建模流程：
-```
-[路由] 域=数学建模, subagent_type=selector, agent=selector,
-       skill=mathematical-modeling + state/skill-routing/N1.json 的 must_load 全部,
-       state={completed: [Phase 0: 项目初始化], next: Phase 1: 选题拆解, 状态节点: state/decision_log.json}
+
+🔴 **必须先生成派发包，再派发**（不要再手拼模板）：
+
+```bash
+python state/state_utils.py dispatch-pack <节点>          # 打到 stdout，整段贴进 prompt
+python state/state_utils.py dispatch-pack <节点> --out state/reports/pack-<节点>.md
 ```
 
-🔴 **技能选择由路由层完成，编排方不猜**：节点开工前执行/确认 `python state/state_utils.py skill-plan <节点> --apply`
-（`node-start` 会自动生成），读 `state/skill-routing/<节点>.json`：
-- `must_load` → 写进派发 prompt，子 Agent 必须逐个加载并声明；
+`dispatch-pack` 会读该节点的 `state/skill-routing/<节点>.json`，产出**可直接粘贴的完整派发包**：
+
+- 派发头（执行 Agent / 配对审阅 / 门禁）；
+- `must_load` **清单实体**（不是"去读某个 JSON"的指代）；
+- 每个 skill 的**正文或路径**——逐 skill 按体积自动决策（≤20KB 内联，超过给路径），
+  避免"全内联把 prompt 撑爆"（N7 primary 合计 112KB）和"全给路径要 Read 七八次"；
+- 预填好 `skills_read_detail` 的 sha256（子 Agent 抄进 result.json 即可获得强校验通过）；
+- 加载纪律与回填要求。
+
+模板骨架（pack 里已含，此处仅供理解）：
+
+```
+[路由] 域=数学建模, subagent_type=academic-orchestrator:selector,
+       skill=<dispatch-pack 输出的 must_load 全部，含正文或路径>,
+       state={completed: [...], next: ..., 状态节点: state/decision_log.json}
+```
+
+🔴 **技能选择由路由层完成，编排方不猜**：节点开工时 `node-start` 会自动生成清单
+（清单缺失、或检测到技能库变化、或显式 `--replan` 时重建），也可主动跑
+`python state/state_utils.py skill-plan <节点> --apply`。清单三个字段的用法：
+- `must_load` → 必须逐条加载。**用 `dispatch-pack` 拿实体，不要只给子 Agent 一个文件名**；
 - `supporting_skills` → 一并告知，按需加载；
 - `unresolved` → 本机无匹配 skill 的能力，如实报告给用户，**不得用既有 skill 硬凑**。
-被选中专业 skill 的内部流程由该 skill 自己定义，编排方**不复述、不替代**（这样 skill 升级不需要改插件）。
+被选中专业 skill 的内部流程由该 skill 自己定义，编排方**不复述、不替代**（skill 升级不需要改插件）。
+
+> 两个 skill 的冲突已消解：`mm-skill-router` 的 Anti-Pattern #2 反对的是"把 skill 的
+> **流程内容抄成插件维护的第二份规范**"；而 `dispatch-pack` 是**运行时按需转述当前版本**，
+> 不落盘、不维护、不改写——它解决的是"子 Agent 根本拿不到正文"这个前置问题，两者不矛盾。
 
 🔴 **派发强制**：每次 `task` 调用必须显式指定 `subagent_type=<registry executor>`（N1→selector、N2→dataprep、N3→modeler、N4→coder、N5→tuner、N6→visualization、N7→writing、N8→reviewer、审阅→mm-code-reviewer/mm-viz-reviewer）。**禁止用 general-purpose 代做任何节点产物**；禁止"一次派发写完所有节点/所有章节"——逐节点、逐章节派发，一个派发只交付一个子任务。每个子 Agent 必须加载其 required_skills **与派发清单 must_load** 并声明（node-finish 校验 --agent/--skills/清单）。执行中用 `state_utils.py node-log <节点> --step <小步骤>` 记录进度、`todo add/done` 更新任务清单。
 
 🔴 **派发名用带插件前缀的全名**（`academic-orchestrator:coder` 形式）：裸名（`coder`）虽在本插件无同名冲突时可用，但用户可能装了其它插件且恰好有同名 Agent——裸名被遮蔽后派发的就是别人的 Agent，专业分工静默失效（用户反馈"用的都是通用子 Agent"的成因之一）。全名永远无歧义。派发失败不得回退 general-purpose，必须先确认全名（lint 已检查文档示例名的真实性）。
 
-学术流程：
+🔴 **怎么证明"真的读了"**（可选强校验）：子 Agent 把 `dispatch-pack` 预填的
+`skills_read_detail: [{name, sha256}]` 抄进 `result.json`，`result-ingest` 会逐个
+用磁盘上 SKILL.md 的实际哈希比对——不一致即拒（说明读的不是当前版本）。
+不提供该字段仍可入库（兼容存量），但**提供就必须全对**。
+
+学术流程同样适用：
+```bash
+python state/state_utils.py dispatch-pack N7        # 学术流程走同一个路由层
 ```
-[路由] 域=学术, agent=writing, skill=academic-research-skills:academic-paper,
+```
+[路由] 域=学术, subagent_type=academic-orchestrator:writing,
+       skill=<dispatch-pack 输出的 must_load 全部>,
        state={completed: [Phase 0: 设计完成], next: Phase 2: 撰写 3.1节}
 ```
 

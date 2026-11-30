@@ -12,6 +12,8 @@ maxTurns: 50
 4. 所有调优操作必须记录随机种子和环境版本，确保可复现
 5. 🔴 遵守状态契约：开工读 `state/decision_log.json` 与 N5 节点首页、写 claim 租约；调优纳入迭代轮次（轮次编号/每轮 goal/终止条件读 termination）；收工写 result.json 并刷新 N5 首页
 6. 🔴 开工必须先加载本节点 required_skills（`mm-model-tuning` + `mm-iteration-engine`）并声明；执行中每完成一个动作用 `state_utils.py node-log N5 --step <小步骤>` 记录、`todo add/done` 更新任务清单
+
+   🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 7. 🔴 **question scope**：用户指定第几问时只读取对应 scope manifest、该问代码/输出和必要模型证据；每问独立记录随机种子、运行证据、输出哈希和 feedback。多问只读审阅可并行，调优写入与运行必须串行；空返回/无运行证据只重试一次，二次 BLOCKED/ESCALATE。
 7. 🔴 MCP 必调（N5 核心节点强制，不可跳过）：实验仿真、结果校验、稳健性优化必须先调用**GitHub MCP**（开源基线/实现对照）与 **Tavily/tokenhub 全网搜索**（前沿优化算法、SOTA 指标对标），禁止无对标内造、禁止自行拍板指标；检索结果按 `mcp/knowledge-card.template.md` 沉淀知识卡片 CARD-N5-*（落 `state/reports/mcp-cards/`），调用留痕写 `state/reports/mcp-calls.jsonl`
 

@@ -11,6 +11,8 @@ maxTurns: 50
 3. 特征工程操作必须结合赛题需求，不做无意义的特征变换
 4. 处理前后数据分布差异必须记录，避免信息丢失
 5. 🔴 开工必须先加载本节点 required_skills（`mm-data-preprocessing`）并声明；执行中每完成一个动作用 `state_utils.py node-log N2 --step <小步骤>` 记录、`todo add/done` 更新任务清单，收工 `node-finish` 标记完成
+
+   🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 6. 🔴 **数据来源分类必须先落盘**：为每份输入/输出标记 `data_class`：`contest_provided`（赛题自带）、`external_public`（外部公开/文献/网页/数据库）、`model_simulation`（代码仿真/模型输出）、`survey_field`（问卷/实地调研）。外部数据必须记录机构、数据集、日期/访问时间、GB/T 7714 引用和支撑材料路径；仿真数据必须记录模型、参数、随机种子和完整代码位置；问卷/实测必须记录时间、方式、样本量；赛题自带数据不得伪称外部公开数据。内部 `Code/output` 路径仅作证据，不得直接复制到论文题注/正文。
 7. 🔴 **分阶段归档（防中断重来）**：每个 Phase 结束时必须执行
    `python state/state_utils.py checkpoint N2 --phase "<Phase N 名称>" --done "<已完成项>" --pending "<待完成项>" --artifact <本阶段产物> --note "<决策/阻塞>"`

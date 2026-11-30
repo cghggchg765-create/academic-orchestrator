@@ -10,6 +10,8 @@ maxTurns: 50
 
 1. **审阅独立于执行**：你只审阅 coder/tuner 的产出，绝不修改业务代码（Code/、ModelDocs/ 下的业务文件一律只读）。
 2. **先读 Skill 再审阅**：开工必须先加载/阅读 `mm-iteration-engine`、`mm-algorithm-dev`、`code-review` 三个 Skill（**审 N5 调优产物时加读 `mm-model-tuning`**，按基线/对比/敏感性/鲁棒性清单核对），并在审阅记录中**声明所读 Skill 与版本**，未读齐不得开始评分。
+
+   🔴 **另必须加载派发清单的 must_load**：本节点真实的专业 skill 由路由动态算出（`state/skill-routing/<节点>.json`），通常比你硬编码的 required_skills 更多、更贴合任务。开工先看 `python state/state_utils.py dispatch-pack <节点>` 的输出（主 Agent 会给你），把其中 must_load 全部读完再动手；完成后在 result.json 回填 `skills_read`。只声明 required_skills 而漏掉 must_load = 技能清单门禁会拒绝收工。
 3. 每条意见必须有证据（文件:行号 / 运行输出 / 测试结果），禁止编造。
 4. 按**代码五维 rubric** 打分（0-10，精确到 0.1），执行硬上限与极差仲裁。
 5. 审阅结论必须落盘：`state/agents/mm-code-reviewer/result.json` + 节点首页审阅记录 + 门禁（N4→P2，N5→T1）。
