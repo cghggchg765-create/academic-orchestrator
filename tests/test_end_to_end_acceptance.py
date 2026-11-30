@@ -269,13 +269,20 @@ def finish_node(project: Path, env: dict, node: str) -> subprocess.CompletedProc
         if r.returncode != 0:
             return r
         seed_mcp(project, node)
+    # N8 终审有 deai 硬前置（A3 PASS 前必须有 humanize 检测报告）。
+    # 本测试验证端到端流程，不验证去 AI 化本身，故铺一份等价报告；
+    # deai 判据自身由 test_v2_gates 的 DeaiEvidence 用例覆盖。
+    if node == "N8":
+        reports = project / "state" / "reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        (reports / "deai-n8.json").write_text(
+            '{"ai_ness": 0.12, "threshold": 0.3, "verdict": "PASS"}', encoding="utf-8")
     r = run_cli(project, env, "node-review", node, "--agent", reviewer, "--result", "PASS",
                 "--skills", REVIEWER_SKILLS[node], "--summary", "e2e ok",
                 "--allow-missing-lineage", "--allow-missing-mcp",
                 "--evidence", ARTIFACTS[node][0])
     if r.returncode != 0:
         return r
-    # N6/N7 另有 B1（图表/表格文献对标），由第二审阅者 mm-figure-table-benchmarker 独立落盘。
     # 这是真实的双审阅设计，不是重复校验：主审阅管规范，第二审阅管"同行会放什么我们漏了"。
     if node in ("N6", "N7"):
         matrix = write_benchmark_matrix(project, node, 1)

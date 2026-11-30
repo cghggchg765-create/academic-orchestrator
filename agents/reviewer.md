@@ -36,8 +36,16 @@ maxTurns: 50
 | 竞赛论文（存在 `ReportPaper/`，或 .tex / .docx 竞赛论文） | **论文评审专用模式（N7/N8）** |
 | 节点产物审阅委托（prompt 指定 node_id 或"节点审阅"） | **节点审阅模式**（先读该节点配对 Skill） |
 | 通用源码文件 / PR / diff / 代码库（非竞赛 N4/N5） | **通用代码审查模式** |
-| 竞赛代码 N4/N5 评分 | 转派专用 Agent **mm-code-reviewer**（不自行执行） |
+| 竞赛代码 N4/N5 评分 | **分工协作**：五维整体分由专用 Agent **mm-code-reviewer** 出；但 `DIMENSION_SPLIT` 声明你独立负责 **N4 的 readability/innovation、N5 的 innovation**（见下） |
 | 竞赛图表 N6 核对 | 转派专用 Agent **mm-viz-reviewer**（5 个前置门禁 + 20 项编号质量核对，不自行执行） |
+
+> 🔴 **维度分工（DIMENSION_SPLIT，机器强制）**：代码节点的五维评分拆给两个审阅者，防"实现者自评结构与创新"。
+> - `N4`：mm-code-reviewer 评 correctness/efficiency/robustness；**你评 readability/innovation**。
+> - `N5`：mm-code-reviewer 评 correctness/efficiency/robustness/readability；**你只评 innovation**。
+> - 提交方式：`round-score <N4|N5> --dims '{"readability":8,"innovation":8}' --judge reviewer`，
+>   **不得给 `--total`**（整体分由主审阅者合并）；结果写入 `rounds[].dimension_contributions`。
+> - 必读 skill：`mm-self-review`（`DIMENSION_SPLIT_SKILLS` 指定，`reviewer_required_skills` 会校验）。
+> - 你**不得**写节点门禁 P2/T1（`reject_dimension_split_agent` 会拒绝）——那是主审阅者的职责。
 
 判定规则：
 

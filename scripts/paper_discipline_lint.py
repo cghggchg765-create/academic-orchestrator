@@ -35,6 +35,7 @@ CAPTION_MAX_WORDS_EN = 12       # 英文标题词数上限
 NOTE_MAX_CHARS = 60             # 图注/表注单行字数上限
 ASSUMPTION_MAX = 5              # 核心假设硬上限（推荐 3-4）
 ASSUMPTION_RECOMMENDED = 4
+ASSUMPTION_MIN = 3              # 核心假设下限：少于 3 条通常没交代关键简化
 FORMULA_MIN_PER_SUBQ = 3        # 每个子问题编号公式下限
 FORMULA_MIN_TOTAL = 12          # 全篇编号公式下限
 ABSTRACT_MAX_HANZI = 650        # 摘要汉字上限
@@ -260,6 +261,19 @@ def scan_assumptions(root: Path) -> list[dict]:
                 "detail": (f"模型假设 {count} 条，超过硬上限 {ASSUMPTION_MAX}"
                            f"（推荐 {ASSUMPTION_RECOMMENDED} 条）。假设越多越像给结论打补丁；"
                            f"合并次要简化、把参数取值移出假设、删万能假设"),
+            })
+        elif 0 < count < ASSUMPTION_MIN:
+            # 下限检查是 P1（不阻断）：短文/简报可能确实只需 1-2 条简化；
+            # 但建模论文少于 3 条通常意味着"关键简化没交代"，值得提醒。
+            findings.append({
+                "kind": "too_few_assumptions",
+                "path": _norm(p.relative_to(root)),
+                "line": line,
+                "count": count,
+                "severity": "P1",
+                "detail": (f"模型假设仅 {count} 条（推荐 {ASSUMPTION_MIN}-"
+                           f"{ASSUMPTION_RECOMMENDED} 条）。少于 {ASSUMPTION_MIN} 条通常说明"
+                           f"关键简化未交代（数据可信性/机理简化/边界界定/随机性处理）"),
             })
     return findings
 

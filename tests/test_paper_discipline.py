@@ -185,11 +185,24 @@ class DisciplineLintTest(unittest.TestCase):
                     "\\section{模型假设}\n"
                     "假设1：忽略风阻。\n理由：速度低。\n作用：简化方程。\n\n"
                     "假设2：材料均匀。\n理由：工艺稳定。\n作用：密度常数。\n\n"
+                    "假设3：边界绝热。\n理由：时长短。\n作用：省去热传导项。\n\n"
                     "\\section{模型建立}\n"
                     + "".join(f"\\begin{{equation}}\nf_{i}=x\n\\end{{equation}}\n" for i in range(13)))
         r = subprocess.run([sys.executable, str(LINT), "--root", str(self.project), "--strict"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, 0, f"合规项目不应 FAIL:\n{r.stdout[:600]}")
+
+    def test_too_few_assumptions_is_advisory(self):
+        """假设少于 3 条应为 P1 提醒（不阻断）——短文/简报可能确实只需 1-2 条。"""
+        self._write("model.tex",
+                    "\\section{模型假设}\n"
+                    "假设1：忽略风阻。\n理由：速度低。\n作用：简化方程。\n\n"
+                    "\\section{模型建立}\n"
+                    + "".join(f"\\begin{{equation}}\nf_{i}=x\n\\end{{equation}}\n" for i in range(13)))
+        _, rep = self._run("--only", "assumption")
+        few = [f for f in rep["findings"] if f["kind"] == "too_few_assumptions"]
+        self.assertTrue(few, "假设少于 3 条应给出 too_few_assumptions")
+        self.assertEqual(few[0].get("severity"), "P1", "下限检查必须是 P1（不阻断）")
 
 
 if __name__ == "__main__":

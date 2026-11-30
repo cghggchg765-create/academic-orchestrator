@@ -287,18 +287,33 @@ def cmd_node_finish(args):
     # 防照搬门禁：引入了外部资料时，收工前必须通过污染检测
     # （未登记的雷同 / 外部文件混进产物区 → 拒绝）。检测不可用时 fail-closed。
     from state_isolation import (require_clean_products, require_caption_compliance,
-                                 require_paper_discipline)
+                                 require_paper_discipline, require_pdf_layout)
     require_clean_products(root, node=node, context="收工")
     # 图注门禁（N6/N7/N8）：图注不得画进图片，入库图必须登记 figure-caption.md
     require_caption_compliance(root, node=node, context="收工")
     # 论文表达纪律门禁（N7/N8）：摘要溢页/标题过长/假设超限/公式太少/表格未齐框
     require_paper_discipline(root, node=node, context="收工")
+    # PDF 版面量化门禁（N7/N8）：末页溢版/表格齐框/标题折行——静态源码看不出来，
+    # 必须读编译后的 PDF 几何信息。无 PDF 或缺 PyMuPDF 时降级跳过（不阻断）。
+    require_pdf_layout(root, node=node, context="收工")
+    # 豁免留痕：每个 --allow-* 都必须落 events 流，否则 project-audit 无法回答
+    # "本项目用了多少次豁免"。此前只记 allow-empty-artifacts，
+    # allow-no-checkpoint 完全没留痕（审计指出后补齐）。
+    _exemptions = []
     if getattr(args, "allow_empty_artifacts", False):
+        _exemptions.append("allow-empty-artifacts")
+    if getattr(args, "allow_no_checkpoint", False):
+        _exemptions.append("allow-no-checkpoint")
+    for _kind in _exemptions:
         try:
             from state_events import record_exemption
-            record_exemption(root, "allow-empty-artifacts", node, executor)
-        except Exception:
-            pass
+            record_exemption(root, _kind, node, executor)
+        except Exception as exc:  # noqa: BLE001
+            # 不能静默：豁免留痕是审计的唯一证据，写失败时若继续标 completed，
+            # 审计端就永远看不到这次豁免（等于可以偷偷放行）。
+            print(f"[state_utils] ⚠ 豁免留痕写入失败（{_kind}）：{exc}\n"
+                  f"  该豁免不会被 project-audit 统计；请修复后重跑（或检查 state/reports/ 权限）",
+                  file=sys.stderr)
     # 状态写入放在全部校验之后：此前 166 行就先写 completed 到内存，
     # 靠"校验失败 sys.exit 不落盘"保证安全——隐式契约，一旦有人在校验前加
     # save_state 就会静默写入未校验状态。现在改为校验通过后才置 completed。

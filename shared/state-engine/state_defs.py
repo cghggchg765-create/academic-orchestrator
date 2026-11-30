@@ -240,15 +240,28 @@ def state_path(root):
     return os.path.join(root, STATE_FILE)
 
 
-def load_state(root):
+def load_state(root, lenient=False):
+    """读取 decision_log。
+
+    `lenient=True` 供**诊断/修复命令**（project-audit / project-repair /
+    upgrade-heal）使用：这些命令的职责就是处理"状态被手工改坏"的情况，
+    若先被严格校验拒掉，诊断工具就被诊断对象挡住了——实测手工删掉 nodes
+    字段后 project-audit 直接退出，无法报告问题。
+    宽松模式只要求"是 dict 且 schema 2.0"，缺字段由调用方按需处理。
+    """
     path = state_path(root)
     if not os.path.exists(path):
         sys.exit(f"[state_utils] 未找到 {path}。请先执行: python state/state_utils.py init --dir {root}")
     state = load_json(path)
-    if not isinstance(state, dict) or state.get("_schema") != "2.0":
+    if not isinstance(state, dict):
+        sys.exit(f"[state_utils] 状态文件不是对象: {path}")
+    if state.get("_schema") != "2.0" and not lenient:
         sys.exit(f"[state_utils] 状态文件 schema 无效: {path}（需要 2.0）")
     for key in ("stages", "nodes", "gates", "rounds", "decisions", "termination", "meta"):
         if key not in state:
+            if lenient:
+                state.setdefault(key, {} if key != "rounds" and key != "decisions" else [])
+                continue
             sys.exit(f"[state_utils] 状态文件缺少必需字段: {key}")
     return state
 

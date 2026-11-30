@@ -114,7 +114,17 @@ def verify_problem_lock(project: str | Path) -> dict[str, Any]:
     if not path.exists():
         raise ValueError(f"缺少 {path}；请先阅读题目并创建 problem_lock.json")
     lock = json.loads(path.read_text(encoding="utf-8"))
-    required = ("objectives", "constraints", "preconditions", "data_requirements", "evaluation_metrics")
+    # 与 state_defs.verify_problem_lock 同口径：academic 轨只要求 objectives。
+    # 原实现硬编码 modeling 五项，导致 academic 项目在 prepare_node/build_task
+    # 阶段就抛 ValueError（审计发现的重复实现行为漂移）。
+    try:
+        from state_defs import workflow_profile
+        profile = workflow_profile(str(project))
+    except Exception:  # noqa: BLE001 - 拿不到就按建模轨从严处理
+        profile = "modeling"
+    required = (("objectives",) if profile == "academic" else
+                ("objectives", "constraints", "preconditions",
+                 "data_requirements", "evaluation_metrics"))
     missing = [key for key in required if not isinstance(lock.get(key), list) or not lock[key]]
     source = Path(lock.get("source_path", ""))
     if not source.is_absolute():
@@ -158,17 +168,6 @@ def prepare_node(project: str | Path, node_id: str, mode: str = "standalone", st
         "executor": info["executor"], "reviewer": info["reviewer"], "required_skills": info["skills"],
         "problem_lock": {"status": lock.get("status"), "source_sha256": lock.get("source_sha256")} if lock else None,
     }
-    return result
-
-
-def prerequisite_chain(node_id: str) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    def visit(node: str) -> None:
-        for upstream in NODES[node]["upstream"]:
-            if upstream not in seen:
-                visit(upstream); seen.add(upstream); result.append(upstream)
-    visit(node_id)
     return result
 
 

@@ -104,11 +104,11 @@ MathModel_Contest/
 | Phase 1 选题拆解 | `ProblemInfo/ProblemNotes.md` + `KeyRequirements.md` | selector | reviewer（节点审阅） | M1 + H1 |
 | Phase 2 数据处理 | `Data/DataLog.md` + processed/feature/test_result | dataprep | reviewer（节点审阅） | D1 |
 | Phase 3 建模 | `ModelDocs/model-framework.md`+`formula.md`+`assumption.md` | modeler | reviewer（节点审阅） | P1 |
-| Phase 4 代码 | `Code/`（config/utils/problem_1~4，output 唯一输出口） | coder | **mm-code-reviewer** | P2 + A1 + H2 + S\<n\>-N4 |
+| Phase 4 代码 | `Code/`（config/utils/problem_1~4，output 唯一输出口） | coder | **mm-code-reviewer** | P2 + H2 + S\<n\>-N4（A1 非登记门禁，是 S 门禁的派生判定） |
 | Phase 5 调优 | `ModelDocs/sensitivity-analysis.md`+`error-analysis.md`+`model-validation.md` | tuner | **mm-code-reviewer** | T1 |
-| Phase 6 图表 | `Code/output/figures` → `ResultFigures/` 精选 + `figure-list.md` | visualization | **mm-viz-reviewer** | V1 |
-| Phase 7 论文 | `ReportPaper/LaTeX/`（+Word 转换） | writing | reviewer（论文评审） | W1 + A2 + W2 + H3 + B1 + S\<n\>-N7 |
-| Phase 8 评审 | `state/nodes/评审/` 审阅记录 + `SubmissionPackage/参赛提交清单.md` | reviewer | 终稿评审报告 | A3 |
+| Phase 6 图表 | `Code/output/figures` → `ResultFigures/` 精选 + `figure-list.md` | visualization | **mm-viz-reviewer** | V1 + B1（对标） |
+| Phase 7 论文 | `ReportPaper/LaTeX/`（+Word 转换） | writing | reviewer（论文评审） | W1 + W2 + H3 + B1 + S\<n\>-N7（A2 非登记门禁，是 S 门禁的派生判定） |
+| Phase 8 评审 | `state/nodes/评审/` 审阅记录 + `SubmissionPackage/参赛提交清单.md` | reviewer | 终稿评审报告 | A3 + B1（对标） |
 
 > N8 为终审节点：由 reviewer 执行并输出终稿评审报告 + 提交清单核对（A3），属"评审环节的执行者即评审方"的设计豁免，不适用"审阅≠执行"铁律（其余节点必须独立审阅）。
 
@@ -179,7 +179,7 @@ MathModel_Contest/
 - 生成/刷新：`python state/state_utils.py handoff <Nx> --dir <项目>`（`node-start` 会自动刷新本节点交接文件）；
 - 内容：① 本阶段信息（执行/审阅 Agent、必读 skill、产物目录、门禁）；② **上游交接表**（每个上游节点的状态、审阅门禁、产物路径 + sha256 前 12 位）；③ 输入与输出约定（读上游产物时按 sha256 校验；输出只落本节点产物目录）；④ 待办与小步骤入口（todo.md / steps.md）；⑤ **就绪判定**（ready/blocked——上游未 completed 或门禁未过 → blocked，需先补跑上游"审阅→修改→再审阅"循环或输出 `[PREREQ-REQUEST]`）；
 - **阶段联动铁律（防"阶段不完全/修改不完善就推进下一步"）**：
-  1. `node-start` 机器校验：上游必须 completed **且审阅门禁 PASS/auto_passed/confirmed**（M1/D1/P1/P2/T1/V1/W2），否则拒绝开工并提示先完成上游审阅循环；
+  1. `node-start` 机器校验：上游必须 completed **且审阅门禁 PASS/auto_passed/confirmed**（M1/D1/P1/P2/T1/V1/W1/W2/B1（按上游 NODES 全量取，去人工门 H*）），否则拒绝开工并提示先完成上游审阅循环；
   2. `project-audit` 的 `premature_progression` 检测：任何已推进节点的上游未完成/未审阅 → 报告"阶段不完全即推进"（拦截绕过 node-start 的手工改状态）；
   3. 断点恢复/单节点拉出：先 `handoff <Nx>` 自检就绪判定，blocked 则先补上游再回来。
 
@@ -356,16 +356,17 @@ python state/state_utils.py review-loop <Nx> --dir .
 | D1 | N2 后 | CSV 可读 + 缺失报告 + 来源可追溯 + 数据量达标（行数≥指标列数×3）；**且数据血缘完整：`Data/data-lineage.json` 经 `scripts/validate_data_lineage.py` 校验 PASS（raw 哈希与 `Data/raw_lock.json` 一致、raw→processed→feature→test_result 链式连续、每级有变换脚本+参数+种子、diff.rows_delta 与实测一致）** | node-review N2 PASS（`--allow-missing-lineage` 仅离线特批） | 阻塞进 N3 |
 | P1 | N3 后 | 算法正确性论证无漏洞（公式完整/假设有依据/选择有对比） | node-review N3 PASS | 阻塞编码 |
 | P2 | N4 后 | 代码可运行 + 输出可追溯 + 代码-公式一致 | node-review N4 PASS | 阻塞进 N5 |
-| A1 | N4 后 | 代码反模式扫描 0 个 High 命中 | **round-score N4 达标（total≥pass）自动 PASS** | ⛔ 硬阻断 |
 | T1 | N5 后 | 基线已跑/超参对比≥3 组/敏感性覆盖关键参数/鲁棒性≥2 方法 | node-review N5 PASS | 阻塞进 N6 |
 | V1 | N6 后 | 图表规范核对（图号连续/中文无乱码/≥300dpi/图内无图注/数据同源等；逐项判据与项数见 `gates-registry.json` V1） | node-review N6 PASS | 阻塞进 N7 |
 | **B1** | **N6/N7/N8** | **图表/表格文献对标：七维（列完备/统计量/单位/可比性/分组/图型/学术表达）逐维有证据，对标 ≥3 篇同领域论文，无 `GAP_MAJOR`；矩阵落 `state/reports/figure-table-benchmark/`** | **node-review B1 PASS（审阅者 = mm-figure-table-benchmarker）** | **阻塞图表定稿与论文提交** |
 | W1 | N7 写作前 | 每个主张有代码输出/图表支撑 | **node-start N7 时 V1 已过自动 PASS** | 阻塞正文写作 |
-| A2 | N7 后 | 写作反模式扫描 + 摘要 ≥4 数字 + 无套话黑名单 | **round-score N7 达标（total≥pass）自动 PASS** | ⛔ 硬阻断 |
 | W2 | N7 后 | 论文五维评分 ≥ 6.0（入门门禁；迭代达标线为 termination.paper 的 pass 6.5 / target 7.5） | node-review N7 PASS | 阻塞进 N8 |
 | A3 | N8 前 | 全维度反模式终扫 0 个 High 命中 | node-review N8 PASS | ⛔ 硬阻断 |
 | H1/H2/H3 | N1/N4/N7 后 | 人工确认（题型判定/数值量级/论文整体），用户不在时写 `human_checkpoint.md` 挂起 | auto-check（自动核查）+ h-confirm（人工追认） | 人工在环 |
 | S\<n\>-Nx | N4/N5/N7/N8 每轮 | 迭代轮次评分 ≥ pass（termination 配置） | round-score 自动创建 | 轮次内 |
+
+> ⚠ **A1/A2 不在此表**：它们是 S 门禁的**派生判定**（A1 = N4 轮次 total≥pass 且反模式 0 High；A2 = N7 同理），
+> 未登记在 `gates-registry.json`，也不写进 `decision_log.gates`。查门禁只看本表 13 个 id + 动态 S 门禁。
 
 > 🔴 **A1/A2 不是独立登记门禁，而是轮次评分的派生判定**：它们**未登记在 `shared/contracts/gates-registry.json`**（该文件是全部门禁的唯一机器可读事实源），也不出现在 `state/decision_log.json` 的静态 `gates` 中。语义上 A1 = "N4 轮次评分 total ≥ pass 且反模式 0 High"、A2 = "N7 轮次评分 total ≥ pass 且摘要数字/套话达标"，二者由 `round-score` 达标**自动成立**（下表"通过标准"列已注明）。因此：**任何门禁清单/审计只看 gates-registry 的 13 个 id**（M1/D1/P1/P2/T1/V1/B1/W1/W2/A3/H1/H2/H3）+ 动态 S 门禁；A1/A2 不作独立 gate id 使用，避免伪造"已登记门禁"。
 >

@@ -42,6 +42,16 @@ class Base(unittest.TestCase):
     def state(self, *args, check=True):
         env = dict(os.environ)
         env["MM_SKILL_ROOTS"] = str(self.skill_root)
+        # N8 终审有 deai 硬前置（A3 PASS 前必须有 humanize 检测报告）。
+        # 本文件验证门禁接线，不验证去 AI 化本身，故自动铺一份等价报告；
+        # deai 判据本身由 test_v2_gates 的 DeaiEvidence 用例覆盖。
+        if args and args[0] == "node-review" and len(args) > 1 and args[1] == "N8":
+            reports = self.project / "state" / "reports"
+            reports.mkdir(parents=True, exist_ok=True)
+            deai = reports / "deai-n8.json"
+            if not deai.exists():
+                deai.write_text('{"ai_ness": 0.12, "threshold": 0.3, "verdict": "PASS"}',
+                                encoding="utf-8")
         return subprocess.run([sys.executable, STATE, *args, "--dir", self.project],
                               text=True, capture_output=True, check=check, env=env)
 

@@ -445,7 +445,11 @@ def cmd_dispatch_pack(args):
                                              or PACK_TOTAL_LIMIT_BYTES))
     out = getattr(args, "out", "")
     if out:
-        out_path = out if os.path.isabs(out) else os.path.join(root, out)
+        # 越界校验：--out 只允许项目内路径（绝对路径或 ../ 都不能写出项目外）。
+        # 与 register-artifact 同口径——凡是"用户给路径 + 我们写文件"都要校验。
+        from state_guard import assert_within
+        target = out if os.path.isabs(out) else os.path.join(root, out)
+        out_path = assert_within(root, target, "dispatch-pack --out")
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
         save_text_atomic(out_path, pack)
         print(f"[state_utils] 派发包已写入: {os.path.relpath(out_path, root)}"

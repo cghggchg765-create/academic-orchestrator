@@ -194,6 +194,32 @@ class StageCoverageTest(unittest.TestCase):
                                   f"{stage} 引用了未定义的能力 {cap}")
 
 
+class AutonomousResearchTest(unittest.TestCase):
+    """E：autoresearch 必须能被路由选中（原来靠偶然匹配排第 8，永远进不了 primary）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tax, cls.skills, cls.matcher = _load()
+
+    def test_autoresearch_is_primary_for_autonomous_capability(self):
+        r = self.matcher.match_capability("research.autonomous", self.tax, self.skills)
+        self.assertTrue(r, "research.autonomous 应有候选")
+        self.assertEqual(r[0]["skill_id"], "autoresearch",
+                         f"autoresearch 应为该能力的首选，实际 {[x['skill_id'] for x in r[:3]]}")
+
+    def test_autonomous_capability_defined_with_keywords(self):
+        cap = next((c for c in self.tax["capabilities"]
+                    if c["id"] == "research.autonomous"), None)
+        self.assertIsNotNone(cap, "应定义 research.autonomous 能力")
+        self.assertTrue(cap.get("keywords"), "该能力必须有关键词")
+
+    def test_mounted_on_stages(self):
+        for stage in ("N4", "N5", "GENERAL"):
+            with self.subTest(stage=stage):
+                self.assertIn("research.autonomous",
+                              self.tax["stage_capabilities"].get(stage) or [])
+
+
 class AntiKeywordTest(unittest.TestCase):
     """anti_keywords 机制本身的行为。"""
 

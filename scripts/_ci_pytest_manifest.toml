@@ -787,3 +787,38 @@ args = ["-q"]
 id = "skill-dispatch-last-mile"
 path = "tests/test_skill_dispatch.py"
 args = ["-q"]
+
+# PDF 版面量化：末页溢版/表格齐框/标题折行（第 7/8/9 项）。
+# 无 PyMuPDF 时自动 skip，不会让 CI 因缺依赖变红。
+[[pytest]]
+id = "pdf-layout-check"
+path = "tests/test_pdf_layout_check.py"
+args = ["-q"]
+
+# ---- 以下 5 个是「pytest 函数风格」文件：unittest discover 抓不到，
+# ---- 长期既不在 manifest 也未被 CI 执行（实测 25 个用例全部裸奔）。
+# ---- 这里显式登记，让它们真正跑起来。
+[[pytest]]
+id = "chinese-humanizer-backend"
+path = "tests/test_chinese_humanizer_backend.py"
+args = ["-q"]
+
+[[pytest]]
+id = "mark-read-args"
+path = "tests/test_mark_read_args.py"
+args = ["-q"]
+
+[[pytest]]
+id = "plugin-registry-phase1"
+path = "tests/test_plugin_registry_phase1.py"
+args = ["-q"]
+
+[[pytest]]
+id = "writing-quality-eval"
+path = "tests/test_writing_quality_eval.py"
+args = ["-q"]
+
+[[pytest]]
+id = "writing-quality-provider"
+path = "tests/test_writing_quality_provider.py"
+args = ["-q"]

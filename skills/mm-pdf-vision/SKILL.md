@@ -155,8 +155,9 @@ pdftoppm -f 1 -l 30 -gray -r 72 main.pdf /tmp/pg && python $S/measure_whitespace
 
 ## 参考文件
 
-- `references/quantified-layout-checks.md` —— **量化核查口径与经验**：六项指标定义与判据、留白/截断/同页的三项权衡、常用修复手法与代价、陷阱清单（模板 cls 的 `\newpage\null`、`\resizebox` 字号失真、`\needspace` 阈值过大、并行写入、数字口径之争、Windows 下 PDF 被占用）、标准工作流。**跑量化指标前先读它**。
+- `references/quantified-layout-checks.md` —— **量化核查口径与经验**：九项指标定义与判据、留白/截断/同页的三项权衡、常用修复手法与代价、陷阱清单（模板 cls 的 `\newpage\null`、`\resizebox` 字号失真、`\needspace` 阈值过大、并行写入、数字口径之争、Windows 下 PDF 被占用）、标准工作流。**跑量化指标前先读它**。
 - `scripts/pdf_render_pages.py` —— **工作流入口**（latex_linter / reviewer / orchestrator / mm-viz-reviewer / mm-latex-writing 均按此签名调用）：渲染分页 PNG + `manifest.json`（源 PDF 路径与 SHA-256、页数、dpi、引擎、每页路径、耗时）。纯 PyMuPDF 实现，不调外部进程。
+- `scripts/pdf_layout_check.py` —— **第 7/8/9 项的自动化**：末页溢版（含"末页只有页码"时回退到前一页）、表格与正文齐框（启发式，容差 3pt）、图表标题折行（≥2 行即 FAIL）。用法 `python scripts/pdf_layout_check.py main.pdf --body-start 4 --strict`
 - `scripts/check_interruptions.py` —— 页底留白 + 段落是否被图表截断，**传 PDF 路径**（第二参数可限制统计页数；默认全篇）
 - `scripts/audit_float_citation.py` —— 每个图表是否先被引用后出现（从 PDF 内容定位题注块）
 - `scripts/measure_drift.py` —— 图表与引用的页距（依赖 `main.aux` 与 PDF 同源）

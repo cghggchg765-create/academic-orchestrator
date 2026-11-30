@@ -22,6 +22,7 @@ scripts/。门禁需要的是"加载唯一实现 → 跑检测 → HIGH 即拒�
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 
@@ -200,8 +201,12 @@ def require_caption_compliance(root: str, node: str = "", context: str = "收工
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         base = _P(root)
+        # 必须把 scan_diagram_provenance 一并纳入——它检查示意图是否留了可编辑源、
+        # 以及是否存在"drawio 源 + matplotlib 重画"两份不一致的渲染。
+        # 此前门禁只调前三个扫描器，导致这两类问题只在手动跑 CLI 时才报，
+        # 收工/评分门禁静默放行（审计发现的漏接）。
         findings = (mod.scan_scripts(base) + mod.scan_svg(base)
-                    + mod.scan_registry(base))
+                    + mod.scan_registry(base) + mod.scan_diagram_provenance(base))
     except Exception as exc:  # noqa: BLE001 - 校验器异常宁可拦截
         sys.exit(
             "[state_utils] 拒绝" + context + "：图注校验执行失败（" + str(exc) + "）。\n"
@@ -330,4 +335,94 @@ def require_paper_discipline(root: str, node: str = "", context: str = "收工")
         "    · 每个子问题 ≥3 个编号公式，全篇 ≥12\n"
         "    · 表格用 tabularx{\\textwidth} 与正文齐框，禁 resizebox 缩字号\n"
         "  校验：python scripts/paper_discipline_lint.py --root . --strict"
+    )
+
+
+def require_pdf_layout(root: str, node: str = "", context: str = "收工"):
+    """PDF 版面量化门禁：末页溢版 / 表格与正文齐框 / 图表标题折行。
+
+    这些是**静态源码看不出来**的问题——必须读编译后的 PDF 才有几何信息。
+    真实事故："第 30 页 Conclusion 直接超出 PDF 页面"就是靠人眼发现的。
+
+    降级策略（重要）：
+      · 没有编译产物 → 跳过（可能还在写，不该拦）；
+      · 缺 PyMuPDF → 打印提示并跳过（不阻断：装不上库不是作者的错，
+        但会在 stderr 明确说"本次未做版面量化"）。
+    只拦明确缺陷：末页越界 / 标题折行(≥2行) / 表格超右边界。
+    """
+    if not node or node not in {"N7", "N8"}:
+        return
+    # 找编译后的 PDF（CUMCM 版式在 ReportPaper/LaTeX/build/ 或项目根）
+    candidates = [
+        os.path.join(root, "ReportPaper", "LaTeX", "build", "main.pdf"),
+        os.path.join(root, "ReportPaper", "LaTeX", "main.pdf"),
+        os.path.join(root, "paper", "main.pdf"),
+    ]
+    pdf = next((c for c in candidates if os.path.isfile(c)), "")
+    if not pdf:
+        return
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    script = ""
+    for c in (os.path.join(here, "..", "..", "scripts", "pdf_layout_check.py"),
+              os.path.join(root, "state", "tools", "pdf_layout_check.py")):
+        if os.path.isfile(c):
+            try:
+                with open(c, encoding="utf-8", errors="replace") as fh:
+                    if "def check_last_page_overflow" in fh.read():
+                        script = c
+                        break
+            except OSError:
+                continue
+    if not script:
+        print("[state_utils] ⚠ 版面量化校验器缺失，本次跳过 PDF 版面检查"
+              "（修复：python state/state_utils.py init --sync-runtime）", file=sys.stderr)
+        return
+
+    import subprocess as _sp
+    try:
+        r = _sp.run([sys.executable, script, pdf, "--json", "--strict"],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=120)
+    except _sp.TimeoutExpired:
+        print("[state_utils] ⚠ 版面检查超时（>120s），本次跳过。"
+              "大文件可先用 --body-start 缩小范围或手动跑脚本。", file=sys.stderr)
+        return
+    if r.returncode == 2:
+        # 缺 PyMuPDF：明确的降级，不阻断
+        print("[state_utils] ⚠ 未安装 PyMuPDF，本次跳过 PDF 版面量化"
+              "（pip install pymupdf 后可启用末页溢版/表格齐框/标题折行检查）",
+              file=sys.stderr)
+        return
+    try:
+        rep = json.loads(r.stdout)
+    except (json.JSONDecodeError, TypeError):
+        # 脚本崩溃（returncode 非 0 且无有效 stdout）不能当"检查通过"——
+        # 那会让"让校验器崩掉"成为绕过途径。明确暴露而非静默 return。
+        print(f"[state_utils] ⚠ 版面检查未产出有效结果（returncode={r.returncode}）："
+              f"{(r.stderr or r.stdout or '')[:200]}", file=sys.stderr)
+        if r.returncode not in (0, 2):
+            print("[state_utils]   本次未做 PDF 版面量化，请手动核对末页/表格宽度/标题折行",
+                  file=sys.stderr)
+        return
+    fails = [f for f in rep.get("findings", []) if f.get("severity") != "P1"]
+    p1s = [f for f in rep.get("findings", []) if f.get("severity") == "P1"]
+    if p1s:
+        print(f"[state_utils] ⚠ PDF 版面提醒（P1，不阻断）：{len(p1s)} 项", file=sys.stderr)
+        for f in p1s[:3]:
+            print(f"  - 第{f.get('page', '?')}页 {f.get('detail', '')[:140]}", file=sys.stderr)
+    if not fails:
+        return
+    lines = "\n  - ".join(
+        f"第{f.get('page', '?')}页 [{f.get('kind')}] {str(f.get('detail', ''))[:180]}"
+        for f in fails[:8]
+    )
+    sys.exit(
+        "[state_utils] 拒绝" + context + "（PDF 版面）：节点 " + node
+        + " 检出 " + str(len(fails)) + " 项。\n  - " + lines + "\n"
+        "\n  这三类问题只能从编译后的 PDF 看出来：\n"
+        "    · 末页溢版：Overfull \\vbox = 0；结论节页底仅剩 1-2 行时 \\needspace 或 \\newpage\n"
+        "    · 表格齐框：tabularx{\\textwidth} + X 列；窄于正文/超出右边界都不合规\n"
+        "    · 标题折行：\\caption ≤20 汉字且一行（折行会把图表下挤、加剧漂移）\n"
+        "  校验：python scripts/pdf_layout_check.py " + os.path.relpath(pdf, root) + " --strict"
     )

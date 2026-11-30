@@ -97,9 +97,9 @@ skill 取用：会话无 Skill 工具时，用 `python scripts/skill_context.py 
    - 正确示例："本研究采用 DEA 模型（Data Envelopment Analysis，数据包络分析）"
    - 违规：首次使用未给出全称或定义
 
-### 52 项排版质量清单（单一事实源）
+### 60 项排版质量清单（单一事实源）
 
-完整 52 项清单见 **`shared/contracts/latex_quality_rules.md`**（编号连续，本 agent 不再内联复制清单表）。质检时按阶段抽取相关条目执行：
+完整 60 项清单见 **`shared/contracts/latex_quality_rules.md`**（编号连续，本 agent 不再内联复制清单表）。质检时按阶段抽取相关条目执行：
 
 | 阶段 | 条目范围 | 说明 |
 |:-----|:---------|:-----|

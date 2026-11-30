@@ -103,6 +103,91 @@ def _validate_benchmark_manually(data):
                  + "\n  完整格式见 skills/figure-table-benchmark/references/benchmark-matrix.schema.json")
 
 
+def require_deai_evidence(root, node, evidence=""):
+    """A3 终审 PASS 的去 AI 化前置校验（文档承诺但长期零实现）。
+
+    文档三处写「N8 终审前必须委托 humanize 做 AI-ness 检测，检测通过才允许 A3 通过」
+    （academic-orchestration SKILL.md Phase 8 / 铁律 12 / commands/mm.md）。
+    实际代码里 humanize 只出现在 `flow-coverage` 的 expected_agents 列表，
+    那条命令只 print 不阻断——等于"去 AI 化"从来没被门禁要求过。
+
+    判据（不猜格式，只认"存在且明确通过"）：
+      · 在 state/reports/ 下找 deai / humanize / ai-ness 相关报告（.json / .md）；
+      · JSON 报告读 verdict / status / ai_ness 字段，明确 PASS 或 ai_ness 达标；
+      · Markdown 报告认含 "PASS" / "通过" 且不含 "FAIL" / "未通过"。
+    找不到任何报告 → 拒绝 PASS，并给出生成命令。
+    """
+    reports_dir = os.path.join(root, STATE_DIR, "reports")
+    if not os.path.isdir(reports_dir):
+        sys.exit(
+            "[state_utils] 拒绝 A3 PASS：找不到去 AI 化检测报告。\n"
+            "  规程要求「N8 终审前委托 humanize 做 AI-ness 检测，检测通过才允许 A3 通过」。\n"
+            "  修法：派发 `subagent_type=academic-orchestrator:humanize` 对论文全文做检测，"
+            "报告落 state/reports/（文件名含 deai 或 humanize）。"
+        )
+    candidates = []
+    for name in sorted(os.listdir(reports_dir)):
+        low = name.lower()
+        if not (low.endswith(".json") or low.endswith(".md")):
+            continue
+        if not any(k in low for k in ("deai", "humanize", "ai-ness", "ainess")):
+            continue
+        candidates.append(os.path.join(reports_dir, name))
+    if not candidates:
+        sys.exit(
+            "[state_utils] 拒绝 A3 PASS：state/reports/ 下没有去 AI 化检测报告"
+            "（文件名需含 deai / humanize）。\n"
+            "  修法：派发 humanize 子代理生成报告后重试。"
+        )
+
+    passed = None
+    for path in candidates:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                raw = fh.read()
+        except OSError:
+            continue
+        if path.lower().endswith(".json"):
+            try:
+                data = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(data, dict):
+                continue
+            verdict = str(data.get("verdict") or data.get("status") or "").upper()
+            if verdict in {"PASS", "PASSED", "OK"}:
+                passed = path
+                break
+            ai_ness = data.get("ai_ness")
+            if isinstance(ai_ness, (int, float)) and ai_ness < 0.3:
+                passed = path
+                break
+        else:
+            # Markdown 判据必须收紧：原来只要"含 PASS 或 通过 且不含 FAIL"就算过，
+            # 但表格字段名（"| PASS 标准 |"）、"passed=no"、"未通过"里含"通过"
+            # 都会误判（审计发现）。改为：
+            #   ① 显式否定词优先（任何位置出现即拒）：未通过/不通过/failed/no/
+            #   ② 必须出现**断言式**通过表述（"判定：通过"/"verdict: PASS"/"结论 PASS"）。
+            import re as _re
+            neg = _re.search(r"未通过|不通过|没能通过|无法通过|\bFAIL\b|\bFAILED\b|"
+                             r"passed\s*[:=]\s*(?:no|false)|\bNO\b", raw, _re.IGNORECASE)
+            if neg is None:
+                pos = _re.search(r"(?:判定|结论|verdict|result)\s*[:：]\s*(?:PASS|通过)|"
+                                 r"(?:PASS|通过)\s*$", raw.strip(), _re.IGNORECASE | _re.MULTILINE)
+                if pos:
+                    passed = path
+                    break
+    if passed is None:
+        sys.exit(
+            "[state_utils] 拒绝 A3 PASS：找到去 AI 化报告但没有一份明确判定通过。\n"
+            "  检查：" + ", ".join(os.path.relpath(p, root) for p in candidates[:3]) + "\n"
+            "  要求：JSON 报告含 verdict=PASS 或 ai_ness<0.3；\n"
+            "  Markdown 报告须有断言式通过表述（「判定：通过」/「verdict: PASS」/行末 PASS），\n"
+            "  且不得出现 未通过/不通过/FAIL/passed=no。"
+        )
+    print(f"[state_utils] 去 AI 化前置通过（{os.path.relpath(passed, root)}）")
+
+
 def require_b1_evidence(root, node, agent, evidence):
     """B1 门禁专项校验（P1-2）。
 
@@ -261,8 +346,10 @@ def cmd_node_review(args):
     evidence = sanitize_table_cell(args.evidence or "-")
     agent_cell = sanitize_table_cell(args.agent, 64)
     skills_cell = sanitize_table_cell(skills, 300)
-    append_table_row(node_homepage(root, node), "审阅记录",
-                     f"| {now_iso()} | {agent_cell} | {skills_cell} | {args.result} | {summary} | 证据: {evidence} |")
+    # 🔴 顺序很关键：门禁校验必须在**写首页之前**完成。
+    # 原实现先 append_table_row 再校验，而 A3/B1 的前置校验失败时 sys.exit，
+    # 此时首页已多出一条 PASS 记录、但 save_state 未执行 → "首页说 PASS、门禁未变"
+    # 的永久不一致（审计发现的 P0）。
     # 门禁路由（2.0.0）：主审阅者写 REVIEW_GATE 指定的主门禁；
     # secondary 审阅者（如 mm-figure-table-benchmarker）写它自己的专项门禁，
     # 不得覆盖主门禁——否则「对标通过」会被误当成「格式规范通过」。
@@ -275,9 +362,15 @@ def cmd_node_review(args):
     # 否则判 CORRECTION_UNACKED。此前该门禁只有文档承诺，没有任何机器校验（纸面门禁）。
     if gate_id in {"A3", "B1"} and args.result == "PASS":
         require_correction_closure(root, node, gate_id)
+    # A3 的第二个前置：去 AI 化检测必须已通过（文档三处承诺，此前零机器校验）。
+    if gate_id == "A3" and args.result == "PASS":
+        require_deai_evidence(root, node, args.evidence or "")
     # P1-2：B1 的 PASS 必须有实测对标矩阵支撑，不能只靠声明的 skills。
     if gate_id == "B1" and args.result == "PASS":
         require_b1_evidence(root, node, args.agent, args.evidence or "")
+    # 全部前置通过后才写审阅记录（首页 + 门禁 + 事件流三者一致）
+    append_table_row(node_homepage(root, node), "审阅记录",
+                     f"| {now_iso()} | {agent_cell} | {skills_cell} | {args.result} | {summary} | 证据: {evidence} |")
     if gate_id:
         gate = state["gates"].setdefault(gate_id, {"status": "pending"})
         prev_status = gate.get("status", "pending")
@@ -344,17 +437,32 @@ def _record_scope_review(root, node, scope_id, args):
     }
     try:
         ref = write_scope_report(root, node, int(scope_round), scope_id, phase, payload)
-        # 审阅 PASS/FAIL 决定该阶段是否算完成；FAIL 也记为 completed（"审阅已做完"），
-        # 返修由阶段的 ×_REPAIR 承担——否则 FAIL 会让流程卡在无法前进的状态。
+        # 阶段顺序守卫**不能绕过**（审计发现这里原本硬编码 force=True，
+        # 等于把 update_scope_phase 唯一的阶段顺序校验废掉）。
+        # 正确语义：审阅本身"做完了"（phase=completed），但 FAIL 的结论信息
+        # 落在报告的 result 字段里；返修由 ×_REPAIR 阶段承担。
+        # 若前置阶段确实未完成，这里会抛 ScopeError 并被下面的 except 捕获——
+        # 那是真实的顺序违规，应暴露而不是绕过。
         update_scope_phase(root, node, int(scope_round), scope_id, phase,
-                           status="completed", force=True)
+                           status="completed")
         print(json.dumps({
             "scope_id": scope_id, "round": int(scope_round),
-            "phase": phase, "report": ref, "phase_status": "completed",
+            "phase": phase, "phase_status": "completed",
+            "verdict": args.result, "report": ref,
         }, ensure_ascii=False, indent=2))
     except (ScopeError, OSError, ValueError) as exc:
-        print(f"[state_utils] ⚠ scope 审阅落盘失败: {exc}（父节点门禁已写入，不影响本次审阅）",
-              file=sys.stderr)
+        # 顺序违规是真问题，不能只打 warning 就放过——但也不该让"父节点门禁已写入"
+        # 这件事变成静默不一致。明确报错并说明补救方式。
+        sys.exit(
+            f"[state_utils] scope 审阅阶段推进被拒绝: {exc}\n"
+            f"  节点 {node} scope={scope_id} phase={phase}\n"
+            f"  这通常意味着前置阶段（如 DISPATCH/RUN）尚未完成——"
+            f"阶段顺序守卫本就该拦住这种跳级。\n"
+            f"  先补齐前置阶段：python state/state_utils.py scope-phase {node} "
+            f"--round {scope_round} --scope-id {scope_id} --phase <前置阶段> --status completed\n"
+            f"  注：父节点门禁已按本次审阅写入（{args.result}），但 scope 工作区未推进，"
+            f"两者会不一致，须按上述补正。"
+        )
 
 
 def cmd_auto_check(args):

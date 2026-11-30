@@ -237,12 +237,14 @@ def cmd_round_score(args):
     # 防照搬门禁：引入了外部资料时，评分前必须通过污染检测
     # （评分等于给产物背书；产物涉嫌照搬时不得评分）
     from state_isolation import (require_clean_products, require_caption_compliance,
-                                 require_paper_discipline)
+                                 require_paper_discipline, require_pdf_layout)
     require_clean_products(root, node=node, context="评分")
     # 图注门禁（N6/N7/N8）：评分等于给产物背书，图注进了图不得评分
     require_caption_compliance(root, node=node, context="评分")
     # 论文表达纪律（N7/N8）：给论文打分前先确认摘要/标题/假设/公式/表格合规
     require_paper_discipline(root, node=node, context="评分")
+    # PDF 版面量化（N7/N8）：有编译产物时核对末页溢版/表格齐框/标题折行
+    require_pdf_layout(root, node=node, context="评分")
     # 维度分工场景：第二审阅者只提交自己负责的维度，不传 --total。
     # 校验：他提交的维度必须都在自己分工范围内，不能越界评别人的维度。
     if is_split_review:

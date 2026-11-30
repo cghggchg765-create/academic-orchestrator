@@ -1007,6 +1007,10 @@ def cmd_dispatch_start(args):
         }
     _save_dispatch(root, agent_id, record)
     other_conflicts = [c for c in write_conflicts(root) if agent_id in (c.get("agents") or [])]
+    # 并行上限：文档四处写"每批 ≤3"，但代码从来没有计数（审计指出是纸面）。
+    # 这里统计当前 running 句柄数（含刚写入的这条），超过上限直接拒绝派发。
+    running = [r for r in dispatch_records(root) if (r.get("status") or "running") == "running"]
+    max_parallel = int(os.environ.get("MM_MAX_PARALLEL", "3") or 3)
     print(json.dumps({
         "dispatch_recorded": True,
         "agentId": agent_id,
@@ -1018,11 +1022,35 @@ def cmd_dispatch_start(args):
         "writes": writes,
         "ttl_s": ttl,
         "path": os.path.relpath(dispatch_file(root, agent_id), root).replace("\\", "/"),
+        "running_count": len(running),
+        "max_parallel": max_parallel,
         "write_conflicts": other_conflicts,
         "claim_conflicts": claim_conflicts,
         "hint": "子 Agent 完成时调用 dispatch-close <agentId> --status done --artifact <产物路径>；"
                 "主 Agent 回收时据此核对产物哈希",
     }, ensure_ascii=False, indent=2))
+    # 分级：claim 冲突**硬拒**（节点被别人持租约 = 真的重复派发，必须拦）；
+    # 写冲突与并行超限只**告警**（可由主 Agent 判断——例如刻意分批写同一目录、
+    # 或临时多开一个只读队列，硬拒会把合法用法也堵死）。
+    # 审计/测试口径也以此为准：`dispatch_summary()["conflicts"]` 负责报告，
+    # 由 project-audit 汇总成 issue，而不是在派发入口一刀切。
+    if claim_conflicts:
+        sys.exit(
+            "[state_utils] 拒绝派发：节点已被其他 Agent 持有有效租约\n  - "
+            + "\n  - ".join(c["reason"] for c in claim_conflicts[:2])
+            + "\n  同一节点不得重复派发；确需接管请先让其 release，或等 TTL 过期。")
+    if len(running) > max_parallel:
+        print(f"[state_utils] ⚠ 并行 Agent 数 {len(running)} 超过建议上限 {max_parallel}"
+              f"（文档要求每批 ≤3）。建议先 dispatch-close 已完成的句柄或分批推进；"
+              f"确认无冲突可用 MM_MAX_PARALLEL 调整。", file=sys.stderr)
+    if other_conflicts:
+        detail = "；".join(
+            f"{'↔'.join(map(str, c.get('agents') or []))} 同写 {c['overlaps'][0]['first']}"
+            for c in other_conflicts[:3])
+        print(f"[state_utils] ⚠ 与在途 Agent 的写入目标冲突：{detail}\n"
+              f"  同一业务文件只允许一个写入者——用 --writes 划清边界或用 scope 隔离。\n"
+              f"  （仅告警：若确属分批写同一目录可继续；project-audit 会汇总该冲突）",
+              file=sys.stderr)
 
 
 def cmd_dispatch_heartbeat(args):

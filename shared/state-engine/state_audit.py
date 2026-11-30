@@ -311,9 +311,12 @@ def _normalize_result(result, fallback_run=""):
         now = now_iso()
         data["timestamps"] = {"started_at": now, "finished_at": now}
 
-    # status：文档有时省略；按有无 artifacts 推断，再回落 completed
+    # status **不从缺省推断为 completed**（审计发现的 fail-open）：
+    # 原实现把"没写 status"当成"任务成功完成"，于是"未声明结果"被当作成功入库，
+    # 与"缺 status 应拒绝"的语义相反，且让"忘记填 status"静默变成"报告成功"。
+    # 改为显式标记 unknown，由 validate_result 的 status 枚举校验拒绝。
     if not data.get("status"):
-        data["status"] = "completed"
+        data["status"] = "unknown"
 
     return data
 
@@ -749,10 +752,12 @@ def check_registry_state(root):
 
 
 def check_state_artifact_drift(root):
-    state = load_state(root)
+    # lenient：这是 audit 的子检查，必须能读"被改坏的状态"才能报告问题；
+    # 严格模式会在缺 nodes 时 sys.exit，让整个 project-audit 无法给出诊断。
+    state = load_state(root, lenient=True)
     drift, unregistered = [], []
     for nid, info in NODES.items():
-        status = state["nodes"][nid].get("status", "pending")
+        status = (state.get("nodes", {}).get(nid) or {}).get("status", "pending")
         paths = [p.strip() for p in info.get("artifact", "").split(",") if p.strip()]
         # not_applicable（node-skip 显式跳过）：既不算产物漂移，也不算未登记——
         # 否则非建模学术任务的项目每次 audit 都报一堆"存在产物但状态 pending"假警。
@@ -1308,23 +1313,61 @@ def check_review_timeline(root):
 
 
 def _gate_events_for_audit(root):
-    """校验门禁事件流哈希链（审计门禁是否被静默改写）。"""
+    """校验门禁事件流哈希链（审计门禁是否被静默改写）。
+
+    fail-closed：校验器本身出错**不能**当成"链完好"——那正好是攻击者想要的
+    （让校验器崩掉即可绕过防篡改判据）。审计发现的 fail-open 缺陷。
+    """
     try:
         from state_events import verify_chain
         return verify_chain(root)
-    except (ImportError, Exception):
-        return {"intact": True, "count": 0, "broken_at": None}
+    except Exception as exc:  # noqa: BLE001 - 校验失败必须显式暴露
+        return {"intact": False, "count": 0,
+                "broken_at": f"校验器异常: {type(exc).__name__}: {exc}"}
 
 
 def _exemptions_for_audit(root):
-    """汇总门禁豁免次数（--allow-* 的实际发生情况）。"""
+    """汇总门禁豁免次数。
+
+    覆盖三类留痕通道（审计发现后两类此前只写不读，豁免等于可以静默发生）：
+      ① exemptions.jsonl —— --allow-missing-mcp / lineage / empty-artifacts；
+      ② decision_log.meta.prereq_skips —— --skip-prereq；
+      ③ decision_log.nodes[*].skill_routing_waived —— --no-skill-routing。
+    合并后 project-audit 才能回答"本项目用了多少次豁免、分别哪类"。
+    """
+    out = {"total": 0, "by_kind": {}, "by_node": {}, "by_channel": {}}
     try:
         from state_events import summarize_exemptions
         s = summarize_exemptions(root)
-        s.pop("events", None)  # 审计输出保持精简
-        return s
+        for kind, cnt in (s.get("by_kind") or {}).items():
+            out["by_kind"][kind] = out["by_kind"].get(kind, 0) + cnt
+            out["total"] += cnt
+        out["by_channel"]["exemptions.jsonl"] = s.get("total", 0)
     except (ImportError, Exception):
-        return {"total": 0, "by_kind": {}, "by_node": {}}
+        pass
+    try:
+        # lenient：load_state 缺字段时走 sys.exit（SystemExit 不被 except Exception 捕获），
+        # 所以必须显式宽松读，否则"状态被改坏"会让 audit 自己崩掉。
+        state = load_state(root, lenient=True)
+    except (OSError, ValueError, SystemExit):
+        return out
+    skips = (state.get("meta") or {}).get("prereq_skips") or []
+    if skips:
+        out["by_kind"]["skip_prereq"] = len(skips)
+        out["total"] += len(skips)
+        out["by_channel"]["meta.prereq_skips"] = len(skips)
+        for item in skips:
+            node = (item or {}).get("node") or "?"
+            out["by_node"][node] = out["by_node"].get(node, 0) + 1
+    waived = [nid for nid, rec in (state.get("nodes") or {}).items()
+              if isinstance(rec, dict) and rec.get("skill_routing_waived")]
+    if waived:
+        out["by_kind"]["no_skill_routing"] = len(waived)
+        out["total"] += len(waived)
+        out["by_channel"]["nodes[*].skill_routing_waived"] = len(waived)
+        for nid in waived:
+            out["by_node"][nid] = out["by_node"].get(nid, 0) + 1
+    return out
 
 
 def _scan_orphans_for_audit(root):
@@ -1534,6 +1577,11 @@ def cmd_project_audit(args):
     # 此前 corrections.jsonl / dispatch.json 只有文档承诺、无写入方也无消费者（纸面协议）。
     report["corrections"] = check_correction_closure(root)
     report["dispatch"] = check_dispatch_lifecycle(root)
+    # 技能路由健康度（skill-audit 的批量版）：逐节点核对
+    #   ① 有没有清单；② 清单是否陈旧（比 skill 库旧）；③ required_skills 是否 ⊆ must_load。
+    # 原来 `skill-audit` 只是"给一个节点、传 --skills、比字符串"，与 node-finish 内联的
+    # 校验重复，导致它成了零调用点的孤儿命令。这里改成项目级体检，才有独立价值。
+    report["skill_routing"] = check_skill_routing_health(root)
     # 跨 Agent 请求单：open/blocking 是硬阻断项，stale 是"主 Agent 忘了处理"的提示。
     # 与 corrections 并列输出——两者都是"跨 Agent 协调是否闭环"的证据。
     try:
@@ -1557,6 +1605,18 @@ def cmd_project_audit(args):
         issues.append("题目事实锁定缺失或漂移")
     if report["structure"]["missing_dirs"] or report["structure"]["missing_files"]:
         issues.append("标准结构缺失")
+    # 技能路由体检必须影响 healthy 结论——原来只写进 JSON，issues 从不引用它，
+    # 等于"新增体检对健康判定零影响"（审计发现的死字段）。
+    _sr = report.get("skill_routing") or {}
+    if _sr.get("ok") is False:
+        _bits = []
+        if _sr.get("missing_manifest"):
+            _bits.append(f"缺清单 {','.join(_sr['missing_manifest'])}")
+        if _sr.get("not_covering_required"):
+            _bits.append("required 未覆盖 " + ",".join(m["node"] for m in _sr["not_covering_required"]))
+        if _sr.get("stale"):
+            _bits.append(f"清单陈旧 {len(_sr['stale'])} 个节点")
+        issues.append("技能路由不健康：" + "；".join(_bits))
     if report["node_homepages_missing"]:
         issues.append("节点首页缺失")
     if not report["registry"]["exists"] or report["registry"]["inconsistencies"]:
@@ -1660,7 +1720,8 @@ def cmd_project_repair(args):
     root = os.path.abspath(args.dir)
     if not os.path.exists(os.path.join(root, STATE_FILE)):
         sys.exit(f"[state_utils] 项目未初始化：{root}；请先运行 init")
-    state = load_state(root)
+    # lenient：修复命令要能处理被改坏的状态
+    state = load_state(root, lenient=True)
     competition = state.get("competition", {})
     plan = {"project": root, "planned_at": now_iso(), "actions": [], "blocked": []}
     for d in STANDARD_DIRS:
@@ -1685,7 +1746,7 @@ def cmd_project_repair(args):
     # 升级迁移：补建缺失的 skill-routing 清单（老项目升级后不会重跑 node-start，
     # 清单永远不生成 → 主 Agent 不知道要加载哪些专业 skill）。判定"已开工但无清单"。
     from state_defs import NODES as _N
-    _state = load_state(root)
+    _state = load_state(root, lenient=True)   # 修复命令必须能读被改坏的状态
     _routing_dir = os.path.join(root, STATE_DIR, "skill-routing")
     _missing = []
     for _nid in _N:
@@ -1735,6 +1796,79 @@ def cmd_project_repair(args):
             _rebuild_skill_routing(root)
     plan["applied"] = True
     print(json.dumps(plan, ensure_ascii=False, indent=2))
+
+
+def check_skill_routing_health(root):
+    """技能路由健康度体检（项目级，替代原来的孤儿 skill-audit）。
+
+    逐节点检查三件事：
+      ① 已开工节点有没有 skill-routing 清单（没有 = 路由从未生效，只会用静态 required_skills）；
+      ② 清单是否陈旧（SKILL.md 的 mtime 比清单新 → 技能库变了但没重扫）；
+      ③ 清单的 must_load 是否覆盖 NODES[node].skills（不覆盖说明清单被手改坏了）。
+
+    为什么单独做体检而不是靠 node-finish：node-finish 只在"收工那一刻"校验，
+    而清单缺失/陈旧是**项目级状态**，只有体检能一次性暴露全貌。
+    """
+    routing_dir = os.path.join(root, STATE_DIR, "skill-routing")
+    missing, stale, not_covering = [], [], []
+    try:
+        # lenient：本函数是 project-audit 的子检查，必须能在"状态被改坏"时
+        # 给出诊断而不是自己崩掉（sys.exit 抛 SystemExit，捕获不到 Exception）。
+        state = load_state(root, lenient=True)
+    except (OSError, ValueError, SystemExit):
+        return {"ok": False, "error": "state 读取失败"}
+
+    for nid, info in NODES.items():
+        if nid == "N0":
+            continue
+        status = (state.get("nodes", {}).get(nid) or {}).get("status", "pending")
+        if status in {"pending", "not_applicable"}:
+            continue   # 未开工的节点本来就不该有清单
+        manifest_path = os.path.join(routing_dir, f"{nid}.json")
+        if not os.path.isfile(manifest_path):
+            missing.append(nid)
+            continue
+        try:
+            manifest = load_json(manifest_path, {}) or {}
+        except (OSError, ValueError):
+            missing.append(nid)
+            continue
+        # 陈旧判定：清单生成时间 vs 该节点 must_load 里各 skill 的 SKILL.md mtime。
+        # 原实现这里是空 pass（声明了 stale 却从不填充），等于"陈旧检测"完全失效。
+        gen = _parse_iso_ts(manifest.get("generated_at"))
+        if gen is not None:
+            from state_defs import skill_is_resolvable
+            newest = 0.0
+            for s in (manifest.get("must_load") or []):
+                ok_r, path = skill_is_resolvable(s, project=root)
+                if ok_r and path:
+                    try:
+                        newest = max(newest, os.path.getmtime(path))
+                    except OSError:
+                        pass
+            if newest and newest > gen + 1.0:
+                stale.append({"node": nid,
+                              "reason": "must_load 里的 skill 在清单生成后被更新过，建议重跑 skill-plan --apply"})
+        # required_skills 必须 ⊆ must_load
+        required = {skill_basename(s) for s in (info.get("skills") or [])}
+        must = {skill_basename(s) for s in (manifest.get("must_load") or [])}
+        lacking = sorted(required - must)
+        if lacking:
+            not_covering.append({"node": nid, "lacking": lacking})
+
+    ok = not (missing or not_covering or stale)
+    return {"ok": ok, "missing_manifest": missing,
+            "not_covering_required": not_covering, "stale": stale}
+
+
+def _parse_iso_ts(text):
+    from datetime import datetime
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
 
 
 def _rebuild_skill_routing(root):
