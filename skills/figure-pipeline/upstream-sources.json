@@ -1,0 +1,64 @@
+{
+  "schema_version": "1.0",
+  "updated_at": "2026-12-07",
+  "policy": {
+    "sync_mode": "cache-only",
+    "overwrite_installed": false,
+    "note": "只拉取上游快照到缓存并做差异比较；不自动覆盖已安装 skill。任何合并都必须人工确认。可用 PIPELINE_CACHE_ROOT 覆盖缓存根。"
+  },
+  "sources": [
+    {
+      "id": "S3",
+      "name": "drawio-skill",
+      "repo": "Agents365-ai/drawio-skill",
+      "ref": "main",
+      "member": "skills/drawio-skill",
+      "local_entry": "$SKILLS_ROOT/drawio-skill",
+      "license": "MIT",
+      "compare": true
+    },
+    {
+      "id": "S5",
+      "name": "paper-framework-figure-studio-pro",
+      "repo": "c-narcissus/paper-framework-figure-studio-pro",
+      "ref": "main",
+      "member_glob": "paper-framework-figure-studio-pro-*-skill.zip",
+      "nested_zip": true,
+      "local_entry": "$SKILLS_ROOT/paper-framework-figure-studio-pro",
+      "license": "see upstream",
+      "compare": true
+    },
+    {
+      "id": "S0",
+      "name": "scipilot-figure-skill",
+      "repo": "Haojae/scipilot-figure-skill",
+      "ref": "main",
+      "member": "",
+      "local_entry": "$SKILLS_ROOT/scipilot-figure-skill",
+      "license": "MIT",
+      "compare": true
+    },
+    {
+      "id": "S2",
+      "name": "nature-figure",
+      "cache_name": "nature-skills",
+      "repo": "Yuan1z0825/nature-skills",
+      "ref": "main",
+      "member": "skills/nature-figure",
+      "local_entry": "$SKILLS_ROOT/nature-figure",
+      "license": "MIT",
+      "compare": true
+    },
+    {
+      "id": "codex-visio-paper-figure-skill",
+      "name": "visio-image-rebuilder",
+      "repo": "pengjunchi0/codex-visio-paper-figure-skill",
+      "ref": "main",
+      "member": "",
+      "local_entry": "$SKILLS_ROOT/visio-image-rebuilder",
+      "license": "see upstream",
+      "compare": true,
+      "local_alias": "visio-image-rebuilder"
+    }
+  ]
+}

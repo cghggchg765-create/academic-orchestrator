@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""figure-pipeline 自检：registry 契约、入口、Junction、支撑目录、依赖与环境。
+"""figure-pipeline 自检：registry 契约、入口、宿主可达性、依赖与环境。
 
 用法：
     python doctor.py            # 常规检查
-    python doctor.py --deep     # 额外探测 Graphviz / drawio / image2ppt / Nature 后端
+    python doctor.py --deep     # 额外探测 Graphviz / drawio / image2ppt / 后端
     python doctor.py --json     # 机器可读
     python doctor.py --strict   # WARN 也返回非零
 退出码：0 = 无 FAIL；1 = 有 FAIL（--strict 时含 WARN）。
+
+schema 2.0：skills[] 带 id/slot/stage/name/path/entry/role/best_at/...，
+routes[] 把意图映射到 primary/aux/next。path/entry 支持 $SKILLS_ROOT/<name>
+占位，由 _roots.resolve_entry 在多根下运行时解析，registry 不写死本机路径。
 """
 from __future__ import annotations
 
@@ -19,13 +23,17 @@ import re
 import shutil
 import subprocess
 import sys
-import winreg
 from pathlib import Path
+
+try:
+    import winreg  # Windows 专用；非 Windows 时 Visio 检测直接判否
+except ImportError:  # pragma: no cover - 平台分支
+    winreg = None  # type: ignore[assignment]
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 REGISTRY = SKILL_DIR / "registry.json"
 
-# 可移植路径解析：不再硬编码本机绝对路径，改为在多根下运行时解析。
+# 可移植路径解析：不硬编码本机绝对路径，改为在多根下运行时解析。
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 try:
     from _roots import (in_host_roots,  # noqa: E402
@@ -39,7 +47,6 @@ except ImportError:  # 单独拷贝脚本时降级
         return [Path.home() / ".zcode" / "skills", Path.home() / ".agents" / "skills"]
 
     def in_host_roots(path):
-        """降级版宿主可达性判定（拷贝脚本单独运行时）。"""
         p = Path(os.path.expanduser(str(path))).resolve()
         for root in _skill_roots():
             r = Path(root).resolve()
@@ -47,25 +54,14 @@ except ImportError:  # 单独拷贝脚本时降级
                 return True
         return False
 
-ZCODE_ROOT = Path.home() / ".zcode" / "skills"
-
-
-def _optional_mirror_roots() -> list[Path]:
-    """可选镜像根：环境变量 POINTING_MIRROR_ROOTS（分号分隔）或默认的 ~/.agents/skills。
-
-    这些根**不是**运行必需——技能装在一处即可工作。这里只用于"若存在则抽查一致性"，
-    绝不因为镜像缺失而判失败。
-    """
-    env = os.environ.get("PIPELINE_MIRROR_ROOTS", "")
-    if env:
-        return [Path(p) for p in env.replace(";", os.pathsep).replace(",", os.pathsep).split(os.pathsep)
-                if p.strip()]
-    cand = Path.home() / ".agents" / "skills"
-    return [cand] if cand.is_dir() else []
-
 STAGE_ORDER = ["S0", "S1", "S2", "S2b", "S3", "S4"]
+# S3R / S5 是复合生产/候选生产扩展位：被 routes 直接选中，不作为流水线阶段，
+# 但 stage 字段仍须落在 STAGE_ORDER 内（它们的产出属于 S3 阶段）。
 ROLES = {"decide", "produce", "audit", "convert", "structure", "rebuild"}
-SKILL_FIELDS = ["slot", "stage", "name", "path", "entry", "repo", "stars", "role", "best_at", "inputs", "outputs", "not_for", "done_when", "requires_files", "depends", "fallback"]
+SKILL_FIELDS = ["id", "slot", "stage", "name", "path", "entry", "role",
+                "best_at", "inputs", "outputs", "not_for", "done_when", "fallback"]
+ROUTE_FIELDS = ["id", "intent", "keywords", "primary"]
+
 DEP_MAP = {
     "scipilot-figure-skill": ["matplotlib", "seaborn", "plotly", "pandas", "scipy", "PIL"],
     "scientific-figure-making": ["matplotlib", "numpy", "pandas"],
@@ -74,10 +70,8 @@ DEP_MAP = {
     "drawio-skill": [],
     "visio-image-rebuilder": [],
 }
-
-# 模块名 → pip 包名。find_spec 用的是 import 名，pip install 用的是分发名，
-# 两者不一致时（PIL/Pillow、fitz/PyMuPDF、yaml/PyYAML）直接照模块名装必然失败——
-# 子 Agent 报"缺 plotly/fitz"却无法自行修复，根因就在这条映射缺失。
+# 模块名 → pip 包名。find_spec 看 import 名，pip 装的是分发名，两者不一致时
+# 直接照模块名装必然失败——子 Agent 报"缺 plotly/fitz"却无法修复，根因在此。
 MODULE_TO_PIP = {
     "PIL": "Pillow",
     "fitz": "PyMuPDF",
@@ -91,27 +85,33 @@ def add(rows: list[dict], level: str, item: str, detail: str) -> None:
     rows.append({"level": level, "item": item, "detail": detail})
 
 
-def run(args: list[str], cwd: Path | None = None, timeout: int = 120, env_path: Path | None = None) -> subprocess.CompletedProcess:
+def exe_path(candidate: str | None) -> Path | None:
+    """把可执行文件候选解析成绝对路径下的普通文件；否则返回 None。
+
+    只接受绝对路径，避免 subprocess 通过当前目录解析裸文件名（CWD 劫持）。
+    """
+    if not candidate:
+        return None
+    path = Path(candidate)
+    if not path.is_absolute():
+        return None
+    try:
+        return path if path.is_file() else None
+    except OSError:
+        return None
+
+
+def run(args: list[str], cwd: Path | None = None, timeout: int = 120,
+        env_path: Path | None = None) -> subprocess.CompletedProcess:
+    """统一的外部命令入口：参数列表 + shell=False，不做字符串拼接。"""
     env = None
     if env_path:
         env = os.environ.copy()
         env["PATH"] = str(env_path) + ";" + env.get("PATH", "")
     return subprocess.run(
         args, cwd=str(cwd) if cwd else None, capture_output=True, env=env,
-        text=True, encoding="utf-8", errors="replace", timeout=timeout,
+        text=True, encoding="utf-8", errors="replace", timeout=timeout, shell=False,
     )
-
-
-def git_head(path: Path) -> str:
-    out = run(["git", "-C", str(path), "log", "-1", "--format=%h %ad", "--date=short"], timeout=30)
-    return out.stdout.strip() if out.returncode == 0 else "not-a-git-repo"
-
-
-def repo_root(path: Path) -> Path:
-    out = run(["git", "-C", str(path), "rev-parse", "--show-toplevel"], timeout=30)
-    if out.returncode == 0 and out.stdout.strip():
-        return Path(out.stdout.strip())
-    return path
 
 
 def read_frontmatter_name(skill_md: Path) -> str:
@@ -129,6 +129,8 @@ def read_frontmatter_name(skill_md: Path) -> str:
 
 
 def has_visio_registration() -> bool:
+    if winreg is None:
+        return False
     try:
         winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"Visio.Application")
         return True
@@ -155,16 +157,22 @@ def summarize_deep(raw: str) -> str:
 
 def check_registry_schema(registry: dict, rows: list[dict]) -> bool:
     ok = True
-    if not isinstance(registry.get("stage_order"), list):
+    if registry.get("schema_version") not in (None, "1.0", "2.0"):
+        add(rows, "FAIL", "schema", f"schema_version={registry.get('schema_version')!r} 不受支持")
+        ok = False
+    stage_order = registry.get("stage_order")
+    if not isinstance(stage_order, list):
         add(rows, "FAIL", "schema", "缺少 stage_order")
         ok = False
-    elif registry["stage_order"] != STAGE_ORDER:
-        add(rows, "FAIL", "schema", f"stage_order={registry['stage_order']}，应为 {STAGE_ORDER}")
+    elif stage_order != STAGE_ORDER:
+        add(rows, "FAIL", "schema", f"stage_order={stage_order}，应为 {STAGE_ORDER}")
         ok = False
     skills = registry.get("skills", [])
     if not isinstance(skills, list) or not skills:
         add(rows, "FAIL", "schema", "skills 为空")
         return False
+
+    ids: set[str] = set()
     names: set[str] = set()
     slots: set[str] = set()
     for item in skills:
@@ -172,13 +180,24 @@ def check_registry_schema(registry: dict, rows: list[dict]) -> bool:
             if field not in item:
                 add(rows, "FAIL", "schema", f"{item.get('name', '?')} 缺少字段 {field}")
                 ok = False
-        name = item.get("name", "")
-        if name in names:
+        sid = str(item.get("id") or "")
+        name = str(item.get("name") or "")
+        if not sid:
+            add(rows, "FAIL", "schema", f"{name or '?'} 缺少 id")
+            ok = False
+        elif sid in ids:
+            add(rows, "FAIL", "schema", f"技能 id 重复: {sid}")
+            ok = False
+        ids.add(sid)
+        if not name:
+            add(rows, "FAIL", "schema", f"{sid or '?'} 缺少 name")
+            ok = False
+        elif name in names:
             add(rows, "FAIL", "schema", f"技能名重复: {name}")
             ok = False
         names.add(name)
         if item.get("stage") not in STAGE_ORDER:
-            add(rows, "FAIL", "schema", f"{name} stage={item.get('stage')} 不在允许值")
+            add(rows, "FAIL", "schema", f"{name} stage={item.get('stage')} 不在允许值 {STAGE_ORDER}")
             ok = False
         if item.get("role") not in ROLES:
             add(rows, "FAIL", "schema", f"{name} role={item.get('role')!r} 不在 {sorted(ROLES)}")
@@ -186,24 +205,51 @@ def check_registry_schema(registry: dict, rows: list[dict]) -> bool:
         if not item.get("best_at"):
             add(rows, "FAIL", "schema", f"{name} best_at 为空")
             ok = False
-        if item.get("slot") != item.get("stage"):
-            add(rows, "WARN", "schema", f"{name} slot={item.get('slot')} 与 stage={item.get('stage')} 不一致")
-        if item.get("slot") in slots:
-            add(rows, "FAIL", "schema", f"stage 重复: {item.get('slot')}")
+        if item.get("slot") != item.get("id"):
+            add(rows, "WARN", "schema", f"{name} slot={item.get('slot')} 与 id={item.get('id')} 不一致")
+        slot = str(item.get("slot") or "")
+        if slot in slots:
+            add(rows, "FAIL", "schema", f"slot 重复: {slot}")
             ok = False
-        slots.add(item.get("slot"))
+        slots.add(slot)
+
+    routes = registry.get("routes", [])
+    if not isinstance(routes, list) or not routes:
+        add(rows, "FAIL", "schema", "routes 为空（单入口路由不可用）")
+        ok = False
+    else:
+        route_ids: set[str] = set()
+        for route in routes:
+            rid = str(route.get("id") or "")
+            for field in ROUTE_FIELDS:
+                if not route.get(field):
+                    add(rows, "FAIL", "schema", f"route {rid or '?'} 缺少字段 {field}")
+                    ok = False
+            if rid in route_ids:
+                add(rows, "FAIL", "schema", f"route id 重复: {rid}")
+                ok = False
+            route_ids.add(rid)
+            primary = route.get("primary")
+            if primary not in ids:
+                add(rows, "FAIL", "schema", f"route {rid}: primary {primary} 未在 skills 登记")
+                ok = False
+            for aux in list(route.get("aux", [])) + list(route.get("next", [])):
+                if aux not in ids:
+                    add(rows, "FAIL", "schema", f"route {rid}: 引用 {aux} 未在 skills 登记")
+                    ok = False
     if ok:
-        add(rows, "PASS", "schema", f"{len(skills)} 个技能，stage 唯一，字段齐全")
+        count = len(routes) if isinstance(routes, list) else 0
+        add(rows, "PASS", "schema", f"{len(skills)} 个技能、{count} 条路由，字段齐全")
     return ok
 
 
 def check_skill(item: dict, rows: list[dict]) -> None:
-    name = item["name"]
-    # 可移植解析：registry 里写 $SKILLS_ROOT/<name> 或相对路径，运行时在多根下解析
+    name = str(item.get("name") or "?")
+    # 可移植解析：registry 写 $SKILLS_ROOT/<name> 或相对路径，运行时在多根下解析。
     path = resolve_entry(item.get("path")) or resolve_entry(f"$SKILLS_ROOT/{name}")
     entry = resolve_entry(item.get("entry")) if item.get("entry") else None
-    # entry 常写成 $SKILLS_ROOT/<name>/SKILL.md：其父目录可能因仓库布局（<repo>/skills/<name>）
-    # 与 path 解析结果不同，失败时回退到 path + SKILL.md。
+    # entry 常写成 $SKILLS_ROOT/<name>/SKILL.md：其父目录可能因仓库布局
+    # （<repo>/skills/<name>）与 path 解析结果不同，失败时回退到 path/SKILL.md。
     if (entry is None or not entry.exists()) and path is not None:
         entry = path / "SKILL.md"
     if path is None:
@@ -213,62 +259,54 @@ def check_skill(item: dict, rows: list[dict]) -> None:
     if entry is None or not entry.exists():
         add(rows, "FAIL", name, f"entry 不存在: {item.get('entry')}")
         return
+
     actual = read_frontmatter_name(entry)
     if actual != name:
         add(rows, "FAIL", name, f"entry name={actual!r} 与注册名不一致")
+    elif in_host_roots(entry):
+        add(rows, "PASS", name, "入口与 name 一致，且在宿主发现根内")
     else:
-        # 宿主可达性（skill-sources 事故的回归防护）：入口"存在"不等于
-        # "宿主加载得到"——落在宿主发现根之外的目录只报 WARN（strict 下即失败），
-        # 规程按此技能派发前会看到"宿主加载不到"的明确信号。
-        if in_host_roots(entry):
-            add(rows, "PASS", name, f"入口与 name 一致；{git_head(repo_root(path))}")
-        else:
-            add(rows, "WARN", name,
-                f"入口存在且 name 一致，但不在宿主发现根内（宿主加载不到）：{entry}；"
-                f"迁至 ~/.zcode/skills/<name> 后方可按规程引用")
+        # 宿主可达性：入口"存在"不等于"宿主加载得到"。落在宿主发现根之外只报
+        # WARN（strict 下失败），让派发前能看到"宿主加载不到"的明确信号。
+        add(rows, "WARN", name,
+            f"入口存在且 name 一致，但不在宿主发现根内（宿主加载不到）：{entry}")
 
-    # requires_files 相对**技能目录**（SKILL.md 所在目录），不是仓库根——
-    # 有些仓库把技能放在 <repo>/skills/<name>/，用 path 会全部误报缺失。
-    skill_dir = entry.parent if entry is not None else path
-
-    # requires_files 相对**技能目录**（SKILL.md 所在目录），不是仓库根——
-    # 有些仓库把技能放在 <repo>/skills/<name>/，用 path 会全部误报缺失。
-    skill_dir = entry.parent if entry is not None else path
-    missing = [rel for rel in item.get("requires_files", []) if not (skill_dir / rel).exists()]
+    # requires_files 相对技能目录（SKILL.md 所在目录），不是仓库根。
+    skill_dir = entry.parent
+    requires = [rel for rel in item.get("requires_files", []) if rel != "SKILL.md"]
+    missing = [rel for rel in requires if not (skill_dir / rel).exists()]
     if missing:
         add(rows, "FAIL", name, "requires_files 缺失: " + ", ".join(missing))
-    else:
-        add(rows, "PASS", f"{name}:files", f"{len(item.get('requires_files', []))} 个关键文件齐全")
+    elif requires:
+        add(rows, "PASS", f"{name}:files", f"{len(requires)} 个关键文件齐全")
 
-    # 技能本体已可解析（path/entry 都在）即为就位。
-    # 可选的镜像根（如另一个 agent 平台）只在**确实存在**时才做一致性抽查，
-    # 不再把"镜像缺失"判 FAIL —— 单一来源即可工作，镜像纯属本地便利。
-    for extra_root in _optional_mirror_roots():
-        link = extra_root / name
-        if not link.exists():
-            continue  # 可选镜像，不存在不算问题
-        try:
-            target = link.resolve()
-        except Exception as exc:
-            add(rows, "WARN", f"{name}@mirror", f"镜像解析失败: {exc}")
-            continue
-        if target != path.resolve():
-            add(rows, "WARN", f"{name}@mirror", f"镜像指向 {target}，与该技能实际位置 {path.resolve()} 不一致")
+    for dep in DEP_MAP.get(name, []):
+        if importlib.util.find_spec(dep) is None:
+            add(rows, "FAIL", f"{name}:dep",
+                f"缺少 Python 模块 {dep}（解释器 {sys.executable}）→ "
+                f"修复: {sys.executable} -m pip install {MODULE_TO_PIP.get(dep, dep)}")
+
+
+def check_routes(registry: dict, rows: list[dict]) -> None:
+    """每条路由的 primary 必须可解析——否则单入口路由会指向不存在的技能。"""
+    by_id = {str(s.get("id")): s for s in registry.get("skills", [])}
+    for route in registry.get("routes", []):
+        rid = str(route.get("id") or "?")
+        primary_id = str(route.get("primary") or "")
+        item = by_id.get(primary_id)
+        if item is None:
+            continue  # schema 检查已报
+        path = resolve_entry(item.get("path")) or resolve_entry(f"$SKILLS_ROOT/{item.get('name')}")
+        if path is None:
+            add(rows, "WARN", f"route:{rid}",
+                f"主技能 {primary_id}（{item.get('name')}）当前不可解析，该路由会重路由")
         else:
-            add(rows, "PASS", f"{name}@mirror", "镜像指向一致")
-
-    missing_deps = [d for d in DEP_MAP.get(name, [])
-                    if importlib.util.find_spec(d) is None]
-    for dep in missing_deps:
-        pip_name = MODULE_TO_PIP.get(dep, dep)
-        add(rows, "FAIL", f"{name}:dep",
-            f"缺少 Python 模块 {dep}（解释器 {sys.executable}）→ "
-            f"修复: {sys.executable} -m pip install {pip_name}")
+            add(rows, "PASS", f"route:{rid}", f"primary={primary_id} → {path}")
 
 
 def check_support(registry: dict, rows: list[dict]) -> None:
     for item in registry.get("support", []):
-        name = item.get("name", "")
+        name = str(item.get("name") or "?")
         path = resolve_entry(item.get("path")) or resolve_entry(f"$SKILLS_ROOT/{name}")
         entry = resolve_entry(item.get("entry")) if item.get("entry") else (
             (path / "SKILL.md") if path else None)
@@ -279,15 +317,28 @@ def check_support(registry: dict, rows: list[dict]) -> None:
 
 
 def check_unregistered(registry: dict, rows: list[dict]) -> None:
+    """只在同仓分发布局下检查兄妹技能（<repo>/skills/<name>）。
+
+    平铺安装（所有技能直接躺在 ~/.zcode/skills 下）时，父目录不是某仓库的
+    skills/ 目录，逐个扫会把整机技能都当成"未注册"——噪声大到失去意义。
+    判据：技能目录的祖父目录必须是 git 仓库，才算同仓兄弟。
+    """
     keywords = ("figure", "image", "diagram", "plot", "chart", "visio", "drawio")
-    registered = {s["name"] for s in registry.get("skills", [])}
+    registered = {str(s.get("name")) for s in registry.get("skills", [])}
     for item in registry.get("skills", []):
-        if item["name"] != "nature-figure":
+        if item.get("name") != "nature-figure":
             continue
         resolved = resolve_entry(item.get("path")) or resolve_entry(f"$SKILLS_ROOT/{item['name']}")
         if resolved is None:
             continue  # 未安装则无从检查同仓兄弟技能
-        repo_skills = resolved.resolve().parent
+        try:
+            skill_dir = resolved.resolve()
+        except OSError:
+            continue
+        repo_root = skill_dir.parent.parent
+        if not (repo_root / ".git").exists():
+            continue  # 平铺安装，不是同仓布局
+        repo_skills = skill_dir.parent
         if not repo_skills.is_dir():
             continue
         for child in sorted(repo_skills.iterdir()):
@@ -307,122 +358,144 @@ def check_env(registry: dict, rows: list[dict], deep: bool) -> None:
         add(rows, "PASS", "graphviz", dot)
         if deep:
             out = run(["dot", "-V"], timeout=30)
-            add(rows, "PASS" if out.returncode == 0 else "FAIL", "graphviz:deep", (out.stderr or out.stdout).strip())
+            add(rows, "PASS" if out.returncode == 0 else "FAIL", "graphviz:deep",
+                (out.stderr or out.stdout).strip())
     elif known_dot.exists():
         add(rows, "PASS", "graphviz", f"{known_dot}（当前进程 PATH 未继承，重启后生效）")
         if deep:
             out = run([str(known_dot), "-V"], timeout=30)
-            add(rows, "PASS" if out.returncode == 0 else "FAIL", "graphviz:deep", (out.stderr or out.stdout).strip())
+            add(rows, "PASS" if out.returncode == 0 else "FAIL", "graphviz:deep",
+                (out.stderr or out.stdout).strip())
     else:
         add(rows, "WARN", "graphviz", "dot 不在 PATH；重启继承或手工布局")
 
     # drawio 导出 CLI：必须区分"真 draw.io 桌面版"与"npm 同名无关包"。
-    # npm 上的 `drawio` 是 "Plot serial chart data" 的图表库，与 draw.io 桌面版
-    # 的 `drawio -x -f png` 导出语法毫无关系——只判 `which drawio` 会给假 PASS。
-    # 便携版通常不在 PATH，故先探测已知安装位置。
+    # npm 上的 `drawio` 是 "Plot serial chart data" 图表库，与桌面版的
+    # `drawio -x -f png` 导出语法无关——只判 which 会给假 PASS。
     KNOWN_DRAWIO = [
         Path(os.path.expanduser("~/AppData/Local/Programs/drawio-desktop/draw.io.exe")),
         Path(r"C:\Program Files\draw.io\draw.io.exe"),
         Path(r"C:\Program Files (x86)\draw.io\draw.io.exe"),
     ]
-    drawio = shutil.which("drawio") or shutil.which("drawio.cmd")
     native = next((p for p in KNOWN_DRAWIO if p.is_file()), None)
-    if native:
+    if native is not None:
+        # 已知安装位置的桌面版：GUI 程序不响应 --version/--help，探测只会超时，
+        # 直接按"支持 -x 导出"处理（这三个路径本身就是 draw.io 桌面版的安装位置）。
         add(rows, "PASS", "drawio-cli", f"{native}（桌面版，支持 -x 导出）")
-    elif drawio:
-        probe = subprocess.run([drawio, "--version"], capture_output=True,
-                               text=True, timeout=20)
-        out = (probe.stdout or "") + (probe.stderr or "")
-        help_probe = subprocess.run([drawio, "--help"], capture_output=True,
-                                    text=True, timeout=20)
-        help_text = (help_probe.stdout or "") + (help_probe.stderr or "")
-        if "-x" in help_text or "export" in help_text.lower():
-            add(rows, "PASS", "drawio-cli", f"{drawio}（桌面版，支持 -x 导出）")
-        else:
-            add(rows, "WARN", "drawio-cli",
-                f"{drawio} 是 npm 同名包（{out.strip()[:40] or '无版本输出'}），"
-                f"不是 draw.io 桌面版——`drawio -x -f png` 导出会失败。"
-                f"装桌面版: https://github.com/jgraph/drawio-desktop/releases")
     else:
-        add(rows, "WARN", "drawio-cli",
-            "未找到 draw.io 桌面版 CLI；.drawio 源文件可正常生成，PNG/SVG/PDF 导出不可用。"
-            "装: https://github.com/jgraph/drawio-desktop/releases（或 winget install JGraph.Draw）")
+        drawio_exe = exe_path(shutil.which("drawio")) or exe_path(shutil.which("drawio.cmd")) \
+            or exe_path(shutil.which("draw.io.exe"))
+        if drawio_exe is None:
+            add(rows, "WARN", "drawio-cli",
+                "未找到 draw.io 桌面版 CLI；.drawio 源文件可正常生成，PNG/SVG/PDF 导出不可用。"
+                "装: https://github.com/jgraph/drawio-desktop/releases（或 winget install JGraph.Draw）")
+        else:
+            # PATH 上的同名程序可能是 npm 的图表库，必须探测 -x 导出能力。
+            help_text = ""
+            version_text = ""
+            try:
+                version_text = (run([str(drawio_exe), "--version"], timeout=20).stdout or "").strip()
+                help_probe = run([str(drawio_exe), "--help"], timeout=20)
+                help_text = (help_probe.stdout or "") + (help_probe.stderr or "")
+            except (OSError, subprocess.SubprocessError) as exc:
+                add(rows, "WARN", "drawio-cli", f"探测失败: {exc}")
+            if "-x" in help_text or "export" in help_text.lower():
+                add(rows, "PASS", "drawio-cli", f"{drawio_exe}（桌面版，支持 -x 导出）")
+            else:
+                add(rows, "WARN", "drawio-cli",
+                    f"{drawio_exe} 不是 draw.io 桌面版（{version_text[:40] or '无版本输出'}），"
+                    f"`drawio -x -f png` 导出会失败。装桌面版: "
+                    f"https://github.com/jgraph/drawio-desktop/releases")
 
     if has_visio_registration():
         add(rows, "PASS", "visio", "Visio.Application 已注册")
     else:
-        add(rows, "WARN", "visio", "未检测到 Visio.Application")
+        add(rows, "WARN", "visio", "未检测到 Visio.Application（S4 不可用）")
 
-    image2ppt = next((s for s in registry.get("skills", []) if s["name"] == "nature-image2ppt"), None)
+    image2ppt = next((s for s in registry.get("skills", [])
+                      if s.get("name") == "nature-image2ppt"), None)
     if image2ppt:
-        config = Path(image2ppt["path"]) / "config.yaml"
-        if not config.exists():
-            add(rows, "WARN", "image2ppt:config", "config.yaml 缺失")
-        else:
-            data: dict[str, object] = {}
-            try:
-                import yaml  # type: ignore
-                loaded = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
-                data = loaded if isinstance(loaded, dict) else {}
-            except Exception:
-                text = config.read_text(encoding="utf-8", errors="replace")
-                for key in ("PADDLE_OCR_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL",
-                            "IMAGE2PPT_IMAGE_MODEL", "IMAGE2PPT_IMAGE_BACKEND"):
-                    line = next((ln for ln in text.splitlines() if ln.strip().startswith(key)), "")
-                    data[key] = line.split(":", 1)[1].strip() if ":" in line else ""
-            api_key = str(data.get("OPENAI_API_KEY") or "").strip()
-            base_url = str(data.get("OPENAI_BASE_URL") or "").strip()
-            model = str(data.get("IMAGE2PPT_IMAGE_MODEL") or "").strip()
-            backend = str(data.get("IMAGE2PPT_IMAGE_BACKEND") or "").strip()
-            if api_key and base_url and model and backend == "openai-compatible-api":
-                add(rows, "PASS", "image2ppt:image-api", f"{model} @ {base_url} ({backend})")
+        resolved = resolve_entry(image2ppt.get("path"))
+        if resolved is not None:
+            config = resolved / "config.yaml"
+            if not config.exists():
+                add(rows, "WARN", "image2ppt:config", "config.yaml 缺失")
             else:
-                missing = [k for k, v in {
-                    "OPENAI_API_KEY": api_key, "OPENAI_BASE_URL": base_url,
-                    "IMAGE2PPT_IMAGE_MODEL": model, "backend=openai-compatible-api": backend,
-                }.items() if not v or (k == "backend=openai-compatible-api" and v != "openai-compatible-api")]
-                add(rows, "WARN", "image2ppt:image-api", "未完整配置: " + ", ".join(missing))
-            if str(data.get("PADDLE_OCR_TOKEN") or "").strip():
-                add(rows, "PASS", "image2ppt:ocr", "PADDLE_OCR_TOKEN 已配置")
-            else:
-                add(rows, "WARN", "image2ppt:ocr", "PADDLE_OCR_TOKEN 未配；使用本地 builtin-ink")
-            if deep:
-                cli = Path(image2ppt["path"]) / "cli" / "image2ppt" / "cli.py"
-                out = run([sys.executable, str(cli), "doctor", "--json"], cwd=Path(image2ppt["path"]), timeout=90)
-                add(rows, "PASS" if out.returncode == 0 else "WARN", "image2ppt:deep", summarize_deep(out.stdout or out.stderr))
+                data: dict[str, object] = {}
+                try:
+                    import yaml  # type: ignore
+                    loaded = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
+                    data = loaded if isinstance(loaded, dict) else {}
+                except Exception:
+                    text = config.read_text(encoding="utf-8", errors="replace")
+                    for key in ("PADDLE_OCR_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL",
+                                "IMAGE2PPT_IMAGE_MODEL", "IMAGE2PPT_IMAGE_BACKEND"):
+                        line = next((ln for ln in text.splitlines() if ln.strip().startswith(key)), "")
+                        data[key] = line.split(":", 1)[1].strip() if ":" in line else ""
+                api_key = str(data.get("OPENAI_API_KEY") or "").strip()
+                base_url = str(data.get("OPENAI_BASE_URL") or "").strip()
+                model = str(data.get("IMAGE2PPT_IMAGE_MODEL") or "").strip()
+                backend = str(data.get("IMAGE2PPT_IMAGE_BACKEND") or "").strip()
+                if api_key and base_url and model and backend == "openai-compatible-api":
+                    add(rows, "PASS", "image2ppt:image-api", f"{model} @ {base_url} ({backend})")
+                else:
+                    missing = [k for k, v in {
+                        "OPENAI_API_KEY": api_key, "OPENAI_BASE_URL": base_url,
+                        "IMAGE2PPT_IMAGE_MODEL": model,
+                        "backend=openai-compatible-api": backend,
+                    }.items()
+                        if not v or (k == "backend=openai-compatible-api"
+                                     and v != "openai-compatible-api")]
+                    add(rows, "WARN", "image2ppt:image-api", "未完整配置: " + ", ".join(missing))
+                if str(data.get("PADDLE_OCR_TOKEN") or "").strip():
+                    add(rows, "PASS", "image2ppt:ocr", "PADDLE_OCR_TOKEN 已配置")
+                else:
+                    add(rows, "WARN", "image2ppt:ocr", "PADDLE_OCR_TOKEN 未配；使用本地 builtin-ink")
+                if deep:
+                    cli = resolved / "cli" / "image2ppt" / "cli.py"
+                    if cli.exists():
+                        out = run([sys.executable, str(cli), "doctor", "--json"],
+                                  cwd=resolved, timeout=90)
+                        add(rows, "PASS" if out.returncode == 0 else "WARN",
+                            "image2ppt:deep", summarize_deep(out.stdout or out.stderr))
 
-    drawio_skill = next((s for s in registry.get("skills", []) if s["name"] == "drawio-skill"), None)
+    drawio_skill = next((s for s in registry.get("skills", [])
+                         if s.get("name") == "drawio-skill"), None)
     if drawio_skill:
-        skill_md = Path(drawio_skill["entry"])
-        head = skill_md.read_text(encoding="utf-8", errors="replace")[:1200] if skill_md.exists() else ""
-        if re.search(r"disable-model-invocation:\s*true", head):
-            add(rows, "WARN", "drawio:invoke", "frontmatter 带 disable-model-invocation: true；不自动触发时需点名")
-        if deep:
-            cli = Path(drawio_skill["path"]) / "scripts" / "diagramctl.py"
-            out = run([sys.executable, str(cli), "doctor"], cwd=Path(drawio_skill["path"]), timeout=120,
-                      env_path=known_dot.parent if known_dot.exists() else None)
-            add(rows, "PASS" if out.returncode == 0 else "WARN", "drawio:deep", summarize_deep(out.stdout or out.stderr))
+        resolved = resolve_entry(drawio_skill.get("path"))
+        if resolved is not None:
+            skill_md = resolved / "SKILL.md"
+            head = skill_md.read_text(encoding="utf-8", errors="replace")[:1200] if skill_md.exists() else ""
+            if re.search(r"disable-model-invocation:\s*true", head):
+                add(rows, "WARN", "drawio:invoke",
+                    "frontmatter 带 disable-model-invocation: true；不自动触发时需点名")
+            if deep:
+                cli = resolved / "scripts" / "diagramctl.py"
+                if cli.exists():
+                    out = run([sys.executable, str(cli), "doctor"], cwd=resolved, timeout=120,
+                              env_path=known_dot.parent if known_dot.exists() else None)
+                    add(rows, "PASS" if out.returncode == 0 else "WARN",
+                        "drawio:deep", summarize_deep(out.stdout or out.stderr))
 
-    nature = next((s for s in registry.get("skills", []) if s["name"] == "nature-figure"), None)
+    nature = next((s for s in registry.get("skills", []) if s.get("name") == "nature-figure"), None)
     if nature and deep:
-        script = Path(nature["path"]) / "scripts" / "nature_figure_backend.py"
-        out = run([sys.executable, str(script), "get"], cwd=Path(nature["path"]), timeout=30)
-        if out.returncode == 0 and out.stdout.strip():
-            add(rows, "PASS", "nature:backend", f"默认后端 {out.stdout.strip()}")
-        else:
-            add(rows, "INFO", "nature:backend", "未设默认后端；首次绘图会问一次 Python/R")
+        resolved = resolve_entry(nature.get("path"))
+        if resolved is not None:
+            script = resolved / "scripts" / "nature_figure_backend.py"
+            if script.exists():
+                out = run([sys.executable, str(script), "get"], cwd=resolved, timeout=30)
+                if out.returncode == 0 and out.stdout.strip():
+                    add(rows, "PASS", "nature:backend", f"默认后端 {out.stdout.strip()}")
+                else:
+                    add(rows, "INFO", "nature:backend", "未设默认后端；首次绘图会问一次 Python/R")
 
     add(rows, "INFO", "python", f"{sys.version.split()[0]} ({sys.executable})")
-    # 依赖检查用的是本进程解释器（find_spec 只能看见自己）。
-    # 在项目 .venv 里跑 doctor 会把"venv 没装绘图库"误报成技能不可用——
-    # 技能实际运行在宿主解释器上，所以显式提示这一点，避免误读 SUMMARY。
+    # 依赖检查用本进程解释器（find_spec 只能看见自己）。在项目 .venv 里跑 doctor
+    # 会把"venv 没装绘图库"误报成技能不可用——技能实际运行在宿主解释器上。
     if (Path(sys.prefix) / "pyvenv.cfg").is_file():
         add(rows, "WARN", "python:venv",
             f"当前解释器是虚拟环境 {sys.prefix}；:dep 结果反映的是该 venv，"
             f"不代表宿主 Python。判断技能可用性请用宿主解释器重跑本 doctor。")
-        # 装配边界（强制纪律）：绘图依赖属于**任务产物**的运行时，必须装在
-        # 该任务自己的项目 venv 里，不得装进插件/工具的共享 venv——
-        # 后者是开发环境，往里塞运行时库会污染全局、且随插件升级丢失。
         add(rows, "INFO", "dep:install-scope",
             "绘图依赖请装到任务项目的 .venv（`.venv/Scripts/python -m pip install ...`），"
             "不要装进插件/工具自身的 venv。")
@@ -432,14 +505,17 @@ def finish(rows: list[dict], as_json: bool, strict: bool) -> int:
     fails = [r for r in rows if r["level"] == "FAIL"]
     warns = [r for r in rows if r["level"] == "WARN"]
     if as_json:
-        print(json.dumps({"rows": rows, "fail": len(fails), "warn": len(warns)}, ensure_ascii=False, indent=2))
+        print(json.dumps({"rows": rows, "fail": len(fails), "warn": len(warns)},
+                         ensure_ascii=False, indent=2))
     else:
         width = max((len(r["item"]) for r in rows), default=10) + 2
         for r in rows:
             print(f"[{r['level']}] {r['item']:<{width}} {r['detail']}")
-        print(f"\nSUMMARY: PASS={sum(1 for r in rows if r['level']=='PASS')} WARN={len(warns)} FAIL={len(fails)} INFO={sum(1 for r in rows if r['level']=='INFO')}")
+        print(f"\nSUMMARY: PASS={sum(1 for r in rows if r['level'] == 'PASS')} "
+              f"WARN={len(warns)} FAIL={len(fails)} "
+              f"INFO={sum(1 for r in rows if r['level'] == 'INFO')}")
     if fails:
-        # 依赖缺失汇总修复：一次性给出可复制命令，避免子 Agent 逐个试错
+        # 依赖缺失汇总修复：一次性给出可复制命令，避免子 Agent 逐个试错。
         dep_fails = [r for r in fails if r["item"].endswith(":dep")]
         if dep_fails:
             mods = sorted({r["item"].split(":", 1)[0] for r in dep_fails})
@@ -453,17 +529,18 @@ def finish(rows: list[dict], as_json: bool, strict: bool) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--registry", type=Path, default=REGISTRY)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--deep", action="store_true")
     parser.add_argument("--strict", action="store_true")
     args = parser.parse_args()
 
     rows: list[dict] = []
-    if not REGISTRY.exists():
-        add(rows, "FAIL", "registry", "registry.json 缺失")
+    if not args.registry.exists():
+        add(rows, "FAIL", "registry", f"registry.json 缺失: {args.registry}")
         return finish(rows, args.json, args.strict)
     try:
-        registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
+        registry = json.loads(args.registry.read_text(encoding="utf-8"))
     except Exception as exc:
         add(rows, "FAIL", "registry", f"JSON 解析失败: {exc}")
         return finish(rows, args.json, args.strict)
@@ -471,14 +548,12 @@ def main() -> int:
     check_registry_schema(registry, rows)
     for item in registry.get("skills", []):
         check_skill(item, rows)
+    check_routes(registry, rows)
     check_support(registry, rows)
     check_unregistered(registry, rows)
 
     for item in registry.get("fallbacks", []):
-        p = item.get("path")
-        if item.get("installed") and p and not Path(p).exists():
-            add(rows, "WARN", "fallback", f"{item.get('use')} 标记已安装但路径缺失")
-        elif not item.get("installed"):
+        if isinstance(item, dict) and not item.get("installed"):
             add(rows, "INFO", "fallback", f"{item.get('use')} 未安装（备选）")
 
     check_env(registry, rows, args.deep)

@@ -1,33 +1,45 @@
 # 更新与维护手册
 
-拓扑只有两层：
+## 零、路径与同步模型
+
+`voice-pipeline` 随本插件分发，就地运行，**不再有第二份"实际内容"副本**：
 
 ```
-C:\Users\11352\.zcode\skill-sources\voice-pipeline   ← 实际内容
-                    ↑ Junction
-C:\Users\11352\.zcode\skills\voice-pipeline          ← zcode 正式入口
-                    ↑ Junction
-豆包 .user_skills\voice-pipeline                      ← 只引用 zcode 入口
+<插件安装目录>/skills/voice-pipeline/     ← 唯一实现（随插件版本走）
+~/.zcode/skills/voice-pipeline            ← 若存在，只是指向插件目录的 Junction
 ```
 
-`voice-pipeline` 自身不是 git 仓库；修改 `SKILL.md`、`registry.json`、`scripts` 直接生效。
+上游子技能由 `shared/skill-sync/sync_upstream.py` 统一同步：
+
+```
+~/.zcode/skill-sync/
+  snapshots/<name>/    上游快照（可随时重建）
+  baselines/<name>/    上次同步时的安装状态（三方合并的 base）
+  overlays/<name>/     我们自己的改动层（永远优先，不会被上游覆盖）
+  reports/             每次同步的差异与冲突报告
+```
+
+旧的 `~/.zcode/skill-sources` 缓存已删除（那套"缓存里再套一层仓库"制造了第二份真相源，
+并且无法区分"上游更新"与"我们的定制"）。
 
 ## 一、工具一览
 
 | 工具 | 用途 |
 |---|---|
-| `scripts/doctor.py` | 检查能力地图 schema、入口、关键文件、Junction、前端名称 |
-| `scripts/update.py` | 对 registry 中 git-backed 子技能执行 `git pull`，再自检；非 git 技能明确提示手动更新 |
+| `scripts/doctor.py` | 检查能力地图 schema、入口、关键文件、宿主可达性、前端名称 |
+| `scripts/update.py` | 转发到 `shared/skill-sync`：`--status` 看漂移、`--sync --all --apply` 同步 |
 | `assets/manifest.template.json` | 协同台账模板：谁、什么角色、吃了什么、吐了什么、QA 过没过、下一棒 |
 
 ## 二、常规更新
 
-```powershell
-python "C:\Users\11352\.zcode\skills\voice-pipeline\scripts\update.py"
+```bash
+python scripts/doctor.py                       # 先确认环境 OK
+python scripts/update.py --status --all        # 只看漂移，不写文件
+python scripts/update.py --sync --all --apply  # 拉快照 + 三方合并（保留定制）
 ```
 
-它会：
-1. 从 `registry.json` 找到每个技能对应的 git 仓库（同一仓库多个技能只拉一次）；
+同步规则：上游更新且我们没改过的文件 → 直接覆盖；我们改过的文件 → 保留并固化进
+`overlays/`；双方都改同一处 → 保留本地版，上游版落 `.theirs` 副本并写入报告。
 2. 对 git 仓库执行 `git -c http.proxy= -c https.proxy= pull --ff-only`；
 3. 非 git 技能打印 `SKIP`，提示手动更新；
 4. 打印更新前后 commit 与变更文件；

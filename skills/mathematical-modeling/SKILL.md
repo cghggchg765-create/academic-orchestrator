@@ -297,7 +297,7 @@ Phase 8: [07 产物 + 全部产物] → reviewer → N8 审阅记录 + Submissio
 | 引用合规 | `/ars-citation-check`（引证核查）、`/ars-disclosure`（披露） | GB/T 7714 台账对齐、规范披露 |
 | 阅读/缓存 | `/ars-mark-read`、`/ars-unmark-read`、`/ars-cache-invalidate` | 文献已读登记与缓存失效 |
 
-**派生 Agent 侧**：上述专项实际注册的学术 Agent 名为 `research_architect_agent / synthesis_agent / report_compiler_agent`，orchestrator 必须按这三个 frontmatter name 派发；`ars_*` 只作为历史文档别名，不可直接作为 `subagent_type`，除非宿主 alias registry 已验证。
+**派生 Agent 侧**：上述专项实际注册的学术 Agent 名为 `academic-research-skills:research-architect-agent / academic-research-skills:synthesis-agent / academic-research-skills:report-compiler-agent`，orchestrator 必须按这三个 frontmatter name 派发；`ars_*` 只作为历史文档别名，不可直接作为 `subagent_type`，除非宿主 alias registry 已验证。
 
 ---
 

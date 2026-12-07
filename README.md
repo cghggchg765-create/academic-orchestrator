@@ -117,6 +117,7 @@ skills/          Skill 包（mm-iteration-engine 迭代引擎 + mathematical-mod
     templates/               状态模板 + 标准项目结构定义
 mcp/             MCP 集成层（Checkpoint 0 启动协议 + 四类 MCP 分工 + 调用层级 + 闭环校验 + Tavily 双密钥配置 + 知识卡片/GB/T 7714 台账模板）
 shared/          ARS 参考语料/契约/任务原则清单（handoff_schemas / compliance_checkpoint / 模型分级等）
+  skill-sync/      上游技能同步引擎：snapshots（上游快照）+ baselines（基线）+ overlays（本地定制）+ 三方合并
 scripts/         仓库级工具（lint_contracts.py 契约检查 + mcp_boot_check.py MCP 自检 + ARS 文献客户端与校验脚本）
 spec/            机器可读协议（result.schema.json / review_protocol.json / sync_compatibility.json）
 tests/           契约与回归测试（python -m unittest discover -s tests -p 'test_*.py'）
@@ -268,6 +269,48 @@ python -m unittest discover -s tests -p 'test_*.py'                     # 状态
 - 数学建模专用 agent/skill：本项目开发（含迭代引擎与 2 个专用审阅 Agent）
 - `ref/`：GitHub 开源参考项目（Linference/math_model 数学建模多智能体系统，状态 schema 与评分体系蓝本）
 - `templates/`：国赛论文模板
+
+## 上游技能同步（更新上游但保住我们的改动）
+
+外部技能装在本机后**不是 git 仓库**，只是一份复制快照。直接覆盖会冲掉我们对它们
+的适配（路径改写、门禁接线、bug 修复）。同步引擎用"三方合并 + 定制层"解决：
+
+```
+~/.zcode/skill-sync/
+  snapshots/<name>/    上游当前快照（可随时重建）
+  baselines/<name>/    上次同步时的安装状态（三方合并的 base）
+  overlays/<name>/     我们相对上游的改动（永远优先，不会被覆盖）
+  reports/             每次同步的差异与冲突报告
+```
+
+每文件独立判定：
+
+| 情况 | 动作 |
+|---|---|
+| 上游改了、我们没改 | **直接覆盖成上游新版**（这就是自动更新） |
+| 我们改了、上游没改 | 保留我们的版本 |
+| 双方都改同一处 | 保留本地版，上游版落 `.theirs`，记入报告 |
+| 上游新增文件 | 直接落地 |
+| 上游删了、我们没改 | 跟随删除 |
+| 我们主动删的文件 | 保留删除意图，并在 overlay 里登记 |
+
+```bash
+# 看漂移（只读）
+python shared/skill-sync/sync_upstream.py --status --all
+
+# 拉快照 + 三方合并，真正写入（--apply 之前都是 dry-run）
+python shared/skill-sync/sync_upstream.py --sync --all --apply
+
+# 只同步某个技能
+python shared/skill-sync/sync_upstream.py --sync --name nature-figure --apply
+```
+
+figure-pipeline 里也有等价入口（转发到同一引擎，逻辑只维护一处）：
+
+```bash
+python skills/figure-pipeline/scripts/update.py --status --all
+python skills/figure-pipeline/scripts/update.py --sync --all --apply
+```
 
 ## 外部依赖与上游仓库（换机器首次安装必读）
 

@@ -718,6 +718,47 @@ def check_agents_do_not_declare_agent_tool() -> None:
                   f"并误导 Agent 以为能自行派发。请移除，改用 request-open 开请求单。")
 
 
+def check_external_agent_names() -> None:
+    """引用外部插件 agent 时必须用「插件前缀 + 连字符」的真实注册名。
+
+    真实事故：本插件文档写 `research_architect_agent`（下划线），而 ARS 插件注册的
+    是 `academic-research-skills:research-architect-agent`（连字符）。
+    按文档派发必然失败 → 主 Agent 回退 general-purpose → 学术流程 Phase 0/2/3 断链。
+    这类"名字看起来对、实际注册不上"的问题静态很难发现，必须机器守。
+
+    判据：本插件活文档（skills/agents/commands/README）里出现已知的外部 agent
+    下划线名 → 报错，并给出正确全名。
+    """
+    import re as _re
+    # 已知外部插件的 agent：下划线写法 → 真实注册全名
+    external = {
+        "research_architect_agent": "academic-research-skills:research-architect-agent",
+        "synthesis_agent": "academic-research-skills:synthesis-agent",
+        "report_compiler_agent": "academic-research-skills:report-compiler-agent",
+        "screening_reviewer_agent": "academic-research-skills:screening-reviewer-agent",
+    }
+    scan = [ROOT / "README.md", ROOT / "能力盘点.md"]
+    for sub in ("skills", "agents", "commands"):
+        d = ROOT / sub
+        if d.is_dir():
+            scan.append(d)
+    pattern = _re.compile(r"(" + "|".join(map(_re.escape, external)) + r")")
+    for target in scan:
+        files = [target] if target.is_file() else [
+            p for p in target.rglob("*.md") if ".venv" not in str(p)]
+        for path in files:
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for m in pattern.finditer(text):
+                wrong = m.group(1)
+                line_no = text[:m.start()].count("\n") + 1
+                rel = path.relative_to(ROOT).as_posix()
+                error(f"{rel}:{line_no} 引用了 {wrong}（下划线），"
+                      f"实际注册名是 {external[wrong]}（连字符 + 插件前缀）——"
+                      f"按此派发会失败并静默回退 general-purpose")
+
+
 def check_skill_routing_taxonomy() -> None:
     """能力词表的结构完整性与可达性。
 
@@ -1292,6 +1333,7 @@ def main() -> int:
     check_python_version_claims()
     check_future_annotations()
     check_agents_do_not_declare_agent_tool()
+    check_external_agent_names()
     check_skill_routing_taxonomy()
     check_no_big_archives_tracked()
     check_naming_redlines()

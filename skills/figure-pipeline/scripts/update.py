@@ -1,146 +1,168 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""figure-pipeline 一键更新：对 registry 里所有技能所在仓库执行 git pull，再跑 doctor。
+"""figure-pipeline 更新入口。
+
+同步统一由 ``shared/skill-sync/sync_upstream.py`` 承担（上游快照 +
+overlay 定制层 + 三方合并）。本脚本只做两件事：
+
+* 转发到 sync 引擎（``--status`` / ``--sync`` / ``--pull``）；
+* 对 clone 布局保留 ``--pull-git`` 这条后路。
+
+旧 ``~/.zcode/skill-sources`` 布局已废弃并删除：那套"缓存里再套一层仓库"
+制造了第二份真相源，且无法区分"上游更新"与"我们的定制"。
 
 用法：
-    python update.py              # 更新并自检
-    python update.py --deep       # 更新后做深度自检
-    python update.py --check-only # 只自检，不拉取
-    python update.py --dry-run    # 只显示将更新哪些仓库
+    python scripts/update.py --status                # 看各技能漂移
+    python scripts/update.py --sync --all            # 拉取 + 三方合并（dry-run）
+    python scripts/update.py --sync --all --apply    # 真正写入（保留定制）
+    python scripts/update.py --pull-git --deep       # clone 布局走 git pull
 """
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-SKILL_DIR = Path(__file__).resolve().parents[1]
-REGISTRY = SKILL_DIR / "registry.json"
+HERE = Path(__file__).resolve().parent
+SKILL_ROOT = HERE.parent
+REGISTRY = SKILL_ROOT / "registry.json"
+SOURCES_FILE = SKILL_ROOT / "upstream-sources.json"
+DOCTOR = HERE / "doctor.py"
+SYNC_ENGINE = SKILL_ROOT.parents[1] / "shared" / "skill-sync" / "sync_upstream.py"
 
-# 可移植路径解析（与 doctor.py 共用）
-sys.path.insert(0, str(SKILL_DIR / "scripts"))
+sys.path.insert(0, str(HERE))
 try:
     from _roots import resolve_entry  # noqa: E402
-except ImportError:
+except ImportError:  # 单独拷贝脚本时降级
     def resolve_entry(raw):
-        p = Path(str(raw or ""))
+        p = Path(str(raw or "")).expanduser()
         return p if p.exists() else None
-DOCTOR = SKILL_DIR / "scripts" / "doctor.py"
 
 
 def run(args: list[str], cwd: Path | None = None, timeout: int = 180) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        args, cwd=str(cwd) if cwd else None, capture_output=True,
-        text=True, encoding="utf-8", errors="replace", timeout=timeout,
-    )
+    return subprocess.run(args, cwd=str(cwd) if cwd else None, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, shell=False)
 
 
-def repo_root(path: Path) -> Path | None:
+# ---------------------------------------------------------------- 转发到 sync 引擎
+
+def delegate_sync(args: argparse.Namespace) -> int:
+    """把同步请求转给 sync 引擎，保证合并逻辑只有一处实现。"""
+    if not SYNC_ENGINE.exists():
+        print(f"sync 引擎缺失: {SYNC_ENGINE}", file=sys.stderr)
+        print("请确认插件完整安装（shared/skill-sync/ 随插件分发）", file=sys.stderr)
+        return 2
+    argv = [sys.executable, str(SYNC_ENGINE),
+            "--sources", str(args.sources),
+            "--install-root", str(Path.home() / ".zcode" / "skills")]
+    if args.all:
+        argv.append("--all")
+    for name in args.name:
+        argv += ["--name", name]
+    if args.status:
+        argv.append("--status")
+    elif args.sync:
+        argv.append("--sync")
+    elif args.pull:
+        argv.append("--pull")
+    if args.apply:
+        argv.append("--apply")
+    if args.json:
+        argv.append("--json")
+    argv += ["--timeout", str(args.timeout)]
+    proc = run(argv, timeout=1800)
+    if proc.stdout:
+        print(proc.stdout, end="")
+    if proc.stderr:
+        print(proc.stderr, end="", file=sys.stderr)
+    return proc.returncode
+
+
+# ---------------------------------------------------------------- clone 布局：git pull
+
+def repo_root(path: Path | None) -> Path | None:
+    if path is None:
+        return None
     out = run(["git", "-C", str(path), "rev-parse", "--show-toplevel"], timeout=30)
     if out.returncode == 0 and out.stdout.strip():
         return Path(out.stdout.strip())
-    cur = path
-    while cur.parent != cur:
-        if (cur / ".git").exists():
-            return cur
-        cur = cur.parent
     return None
 
 
-def head(repo: Path) -> str:
-    out = run(["git", "-C", str(repo), "log", "-1", "--format=%h %ad %s", "--date=short"], timeout=30)
-    return out.stdout.strip() if out.returncode == 0 else "?"
+def git_head(path: Path) -> str:
+    out = run(["git", "-C", str(path), "log", "-1", "--format=%h %ad", "--date=short"], timeout=30)
+    return out.stdout.strip() if out.returncode == 0 else "not-a-git-repo"
 
 
-def head_hash(repo: Path) -> str:
-    out = run(["git", "-C", str(repo), "rev-parse", "HEAD"], timeout=30)
-    return out.stdout.strip() if out.returncode == 0 else ""
+def git_mode(args: argparse.Namespace) -> int:
+    reg = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    seen: dict[Path, str] = {}
+    for item in reg.get("skills", []):
+        path = resolve_entry(item.get("path")) or resolve_entry(f"$SKILLS_ROOT/{item.get('name')}")
+        root = repo_root(path)
+        if root is not None and root not in seen:
+            seen[root] = str(item.get("name"))
+    if not seen:
+        print("没有可更新的 git 仓库（当前为平铺安装，请改用 --sync）")
+        return 0
+    failures = 0
+    for root, name in seen.items():
+        before = git_head(root)
+        if args.dry_run:
+            print(f"[dry-run] {name}: {root} @ {before}")
+            continue
+        # 清除本机可能存在的失效代理配置，否则 pull 必然失败。
+        proc = run(["git", "-c", "http.proxy=", "-c", "https.proxy=", "-C", str(root),
+                    "pull", "--ff-only"], timeout=args.timeout)
+        after = git_head(root)
+        if proc.returncode != 0:
+            failures += 1
+            print(f"[FAIL] {name}: {root}\n  {proc.stderr.strip()[:300]}")
+        else:
+            changed = "（无变化）" if before == after else f"{before} → {after}"
+            print(f"[OK] {name}: {changed}")
+    if args.check_only:
+        return 0
+    return run_doctor(args.deep) or (1 if failures else 0)
 
 
-def diff_files(repo: Path, before: str, after: str) -> list[str]:
-    if not before or not after or before == after:
-        return []
-    out = run(["git", "-C", str(repo), "diff", "--name-only", f"{before}..{after}"], timeout=60)
-    return [line for line in out.stdout.splitlines() if line.strip()]
-
-
-def is_dirty(repo: Path) -> bool:
-    out = run(["git", "-C", str(repo), "status", "--porcelain"], timeout=30)
-    return bool(out.stdout.strip())
+def run_doctor(deep: bool) -> int:
+    if not DOCTOR.exists():
+        print(f"doctor.py 缺失: {DOCTOR}", file=sys.stderr)
+        return 1
+    argv = [sys.executable, str(DOCTOR)] + (["--deep"] if deep else [])
+    return run(argv, timeout=300).returncode
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--check-only", action="store_true")
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--deep", action="store_true")
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sources", type=Path, default=SOURCES_FILE)
+    ap.add_argument("--name", action="append", default=[])
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--status", action="store_true", help="只看漂移，不拉取")
+    ap.add_argument("--sync", action="store_true", help="拉取 + 三方合并")
+    ap.add_argument("--pull", action="store_true", help="只拉快照")
+    ap.add_argument("--apply", action="store_true", help="真正写入（默认 dry-run）")
+    ap.add_argument("--pull-git", action="store_true", dest="pull_git")
+    ap.add_argument("--check-only", action="store_true", dest="check_only")
+    ap.add_argument("--dry-run", action="store_true", dest="dry_run")
+    ap.add_argument("--deep", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--timeout", type=int, default=120)
+    args = ap.parse_args()
 
-    registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
-    repos: dict[Path, list[str]] = {}
-    for item in registry.get("skills", []):
-        # 可移植解析：$SKILLS_ROOT/<name> 运行时在多根下解析
-        path = resolve_entry(item.get("path")) or resolve_entry(f"$SKILLS_ROOT/{item.get('name','')}")
-        if path is None:
-            print(f"   SKIP {item.get('name')}: 未安装（{item.get('path')}）")
-            continue
-        root = repo_root(path)
-        if root:
-            repos.setdefault(root, []).append(item.get("name", ""))
-
-    changed = 0
-    failures: list[str] = []
-    for repo, names in sorted(repos.items()):
-        print(f"\n== {repo.name} ==  ({', '.join(names)})")
-        print(f"   before: {head(repo)}")
-        if args.check_only or args.dry_run:
-            print("   skip pull")
-            continue
-        if is_dirty(repo):
-            print("   WARN: 工作区有未提交改动，跳过 pull（先处理 git status）")
-            failures.append(repo.name + " (dirty)")
-            continue
-        before = head_hash(repo)
-        # 本机全局 git 配了不存在的代理，必须显式清空
-        out = run(["git", "-C", str(repo), "-c", "http.proxy=", "-c", "https.proxy=", "pull", "--ff-only"])
-        if out.returncode != 0:
-            print(f"   FAIL: {out.stderr.strip()[:300]}")
-            failures.append(repo.name)
-            continue
-        after = head_hash(repo)
-        print(f"   after : {head(repo)}")
-        if before and after and before != after:
-            changed += 1
-            files = diff_files(repo, before, after)
-            if files:
-                print("   changed files:")
-                for file in files[:12]:
-                    print(f"     - {file}")
-                if len(files) > 12:
-                    print(f"     ... 另有 {len(files) - 12} 个文件")
-                if any(Path(f).name == "SKILL.md" for f in files):
-                    print("   NOTE: SKILL.md 有变更——总控下次会读新流程；若入口命令/依赖变化，请复核 registry。")
-        else:
-            print("   already up to date")
-
-    print(f"\nrepos pulled: {changed}/{len(repos)}")
-    if DOCTOR.exists():
-        print("\n== doctor ==")
-        cmd = [sys.executable, str(DOCTOR)]
-        if args.deep:
-            cmd.append("--deep")
-        out = run(cmd, timeout=300)
-        print(out.stdout)
-        if out.returncode != 0:
-            print(out.stderr)
-            return out.returncode
-    if failures:
-        print("pull failures: " + ", ".join(failures))
-        return 1
-    return 0
+    if args.pull_git or args.dry_run:
+        return git_mode(args)
+    if args.status or args.sync or args.pull:
+        return delegate_sync(args)
+    # 无子命令：默认比对一次（只读），再跑自检。
+    args.status = True
+    return delegate_sync(args) or run_doctor(args.deep)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

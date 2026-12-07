@@ -418,7 +418,7 @@ DECIDE  读 termination 决策：
 
 ### 7.2 Deep Research 自动迭代审阅 + 知识卡片派发（学术能力嵌入迭代环）
 
-**触发**：一轮迭代不达标（repair_and_rerun / keep_best）需要深挖根因、或 SEARCH 需要系统性文献调研时，orchestrator **按需唤起 Deep Research**（外部 `academic-research-skills:deep-research` Skill 及其已注册 Agent `research_architect_agent / synthesis_agent / report_compiler_agent`，或本插件的 `literature / researcher` 子代理）对失败根因做针对性调研，结果**回填下一轮 SEARCH 的依据**（根因分析 → 推荐方案 → 参考来源），并把检索结果沉淀为知识卡片。
+**触发**：一轮迭代不达标（repair_and_rerun / keep_best）需要深挖根因、或 SEARCH 需要系统性文献调研时，orchestrator **按需唤起 Deep Research**（外部 `academic-research-skills:deep-research` Skill 及其已注册 Agent `academic-research-skills:research-architect-agent / academic-research-skills:synthesis-agent / academic-research-skills:report-compiler-agent`，或本插件的 `literature / researcher` 子代理）对失败根因做针对性调研，结果**回填下一轮 SEARCH 的依据**（根因分析 → 推荐方案 → 参考来源），并把检索结果沉淀为知识卡片。
 
 **知识卡片派发（机器入口 `search-evidence <Nx>`）**：
 - 所有核心节点 MCP 检索结果按 `mcp/knowledge-card.template.md` 沉淀为知识卡片（落 `state/reports/mcp-cards/`）、留痕 `state/reports/mcp-calls.jsonl`、文献归 `state/reports/references-ledger.md`（GB/T 7714）；

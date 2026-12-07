@@ -145,6 +145,26 @@ def check_plugin_cache(plugin_id: str) -> dict:
     return {"ok": True, "path": str(dirs[0]), "candidates": [str(d) for d in dirs[:3]]}
 
 
+def resolve_local_path(raw: str) -> Path | None:
+    """解析清单里的 local_path，支持 $SKILLS_ROOT 占位与 ~ 展开。
+
+    $SKILLS_ROOT 按"宿主真正会发现技能的根"依次尝试——这与 figure-pipeline
+    的 _roots.py 保持同一语义，避免出现"清单说装了、宿主其实加载不到"。
+    """
+    if not raw:
+        return None
+    text = str(raw).strip()
+    if "$SKILLS_ROOT" in text or "${SKILLS_ROOT}" in text:
+        rest = text.replace("${SKILLS_ROOT}", "").replace("$SKILLS_ROOT", "").strip("/\\")
+        for root in SKILL_ROOTS:
+            cand = root / rest if rest else root
+            if cand.exists():
+                return cand
+        return None
+    p = Path(os.path.expanduser(os.path.expandvars(text)))
+    return p if p.exists() else None
+
+
 def find_skill_path(entry: dict) -> Path | None:
     """按 id 在常见 skill 根里找该 skill 的实际目录。"""
     sid = entry.get("id", "")
@@ -167,6 +187,13 @@ def check_entry(entry: dict) -> dict:
     tier = entry.get("tier", "optional")
     result = {"id": sid, "tier": tier, "kind": kind, "role": entry.get("role", "")}
 
+    # sync_mode=manual 的条目只作来源索引（结构不同构、或本地是从中各取所需），
+    # 不参与"装没装"的判定——按 provides 逐个查会误报缺失。
+    if entry.get("sync_mode") == "manual":
+        result.update({"ok": True, "via": "manual source (index only)",
+                       "note": entry.get("layout_note", "")[:160]})
+        return result
+
     if kind == "plugin":
         rec = check_plugin_cache(sid)
         # 插件也可能被解到 skill 目录（用户级副本），两者任一即可
@@ -180,10 +207,8 @@ def check_entry(entry: dict) -> dict:
     # skill / skill_bundle
     path = find_skill_path(entry)
     if path is None:
-        # pipeline 类自身可能是本地件，允许用 local_path 兜底
-        lp = entry.get("local_path")
-        if lp and Path(lp).exists():
-            path = Path(lp)
+        # local_path 兜底，支持 $SKILLS_ROOT 占位（pipeline 与 bundle 常用）
+        path = resolve_local_path(str(entry.get("local_path") or ""))
     if path is None:
         result.update({"ok": False,
                        "reason": "未安装（在 ~/.zcode/skills、~/.agents/skills、仓库 skills/ 都没找到）",
@@ -214,6 +239,9 @@ def check_repo_runtime() -> dict:
     checks["state_engine"] = {"ok": su.is_file(), "path": str(su)}
     lint = REPO / "scripts" / "lint_contracts.py"
     checks["lint_script"] = {"ok": lint.is_file(), "path": str(lint)}
+    # 上游同步引擎：换机器后靠它把外部技能拉齐并保住本地定制。
+    sync_engine = REPO / "shared" / "skill-sync" / "sync_upstream.py"
+    checks["skill_sync_engine"] = {"ok": sync_engine.is_file(), "path": str(sync_engine)}
     # 关键契约
     for rel in ("shared/contracts/gates-registry.json",
                 "shared/contracts/math_modeling/data_lineage.schema.json",

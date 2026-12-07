@@ -457,12 +457,12 @@ python state/state_utils.py dispatch-pack <节点>
 
 | Phase | 阶段 | 委托 agent | checkpoint |
 |:-----:|------|-----------|------------|
-| 0 | 问题定义 | research_architect_agent | 研究问题清晰可验证 |
+| 0 | 问题定义 | academic-research-skills:research-architect-agent | 研究问题清晰可验证 |
 | 1 | 文献检索 | literature | 检索策略+文献矩阵 |
-| 2 | 证据综合 | synthesis_agent | 矛盾解析+知识图谱 |
-| 3 | 报告生成 | report_compiler_agent | APA 7.0 格式合规 |
+| 2 | 证据综合 | academic-research-skills:synthesis-agent | 矛盾解析+知识图谱 |
+| 3 | 报告生成 | academic-research-skills:report-compiler-agent | APA 7.0 格式合规 |
 
-**Phase 0 — 问题定义（→ research_architect_agent）**
+**Phase 0 — 问题定义（→ academic-research-skills:research-architect-agent）**
 - 将初始研究议题转化为可操作的 Research Question
 - 使用 PICO（Population-Intervention-Comparison-Outcome）框架结构化问题
 - 或使用 FINER（Feasible-Interesting-Novel-Ethical-Relevant）标准评估问题质量
@@ -479,16 +479,16 @@ python state/state_utils.py dispatch-pack <节点>
 - Checkpoint：检索策略可复现、文献覆盖率合理
 - Checkpoint：排除/纳入标准明确，无主观筛选
 
-**Phase 2 — 证据综合（→ synthesis_agent）**
-- 委托 synthesis_agent 进行跨论文的证据合成
+**Phase 2 — 证据综合（→ academic-research-skills:synthesis-agent）**
+- 委托 academic-research-skills:synthesis-agent 进行跨论文的证据合成
 - 识别矛盾结论并分析可能原因（方法差异/数据偏差/统计功效不足）
 - 构建领域知识图谱，标注共识点和争议点
 - 评估每篇文献的质量和偏倚风险
 - Checkpoint：矛盾分析有合理推理路径
 - Checkpoint：共识结论有足够的支持证据和样本量
 
-**Phase 3 — 报告生成（→ report_compiler_agent）**
-- 委托 report_compiler_agent 整合为结构化研究报告
+**Phase 3 — 报告生成（→ academic-research-skills:report-compiler-agent）**
+- 委托 academic-research-skills:report-compiler-agent 整合为结构化研究报告
 - 按 IMRaD 结构（Introduction-Methods-Results-and-Discussion）组织
 - 包含执行摘要、方法详述、完整参考文献列表
 - Checkpoint：APA 7.0 引用格式、所有声明有引用支撑
@@ -969,7 +969,7 @@ N6/N7/N8 的第二审阅者（mm-figure-table-benchmarker）是另一回事，�
 
 按 `SEARCH → SELECT → IMPLEMENT → RUN → COMMIT → SCORE → DECIDE` 驱动轮次（🔴 学术-竞赛融合：Deep Research 自动迭代审阅嵌入本环，见下方 SEARCH/DECIDE/派发）：
 
-1. **SEARCH**：**① 根因分析**（本轮要解决的缺陷 = 上轮 DECIDE `failure_analysis` / SCORE feedback / audit 发现）→ **② 方案论证**（为何选此方案/渠道）→ **③ 强制重新检索外部资料**（读 `state/search_sources.json` 按实际需求选检索地址，用 websearch/paper-mcp/gh_grep/context7/竞赛论文库；**禁止纯内生**）→ 命中案例 `case-add --source-type <渠道> --query <检索词>` 沉淀 `state/cases/` + 知识卡片沉淀 `state/reports/mcp-cards/` + 留痕 `state/reports/mcp-calls.jsonl`。**需系统性文献调研时按需唤起 Deep Research**（`deep-research` Skill / `research_architect_agent, synthesis_agent, report_compiler_agent` / `literature, researcher`），结果回填本轮依据。
+1. **SEARCH**：**① 根因分析**（本轮要解决的缺陷 = 上轮 DECIDE `failure_analysis` / SCORE feedback / audit 发现）→ **② 方案论证**（为何选此方案/渠道）→ **③ 强制重新检索外部资料**（读 `state/search_sources.json` 按实际需求选检索地址，用 websearch/paper-mcp/gh_grep/context7/竞赛论文库；**禁止纯内生**）→ 命中案例 `case-add --source-type <渠道> --query <检索词>` 沉淀 `state/cases/` + 知识卡片沉淀 `state/reports/mcp-cards/` + 留痕 `state/reports/mcp-calls.jsonl`。**需系统性文献调研时按需唤起 Deep Research**（`deep-research` Skill / `academic-research-skills:research-architect-agent, academic-research-skills:synthesis-agent, academic-research-skills:report-compiler-agent` / `literature, researcher`），结果回填本轮依据。
 2. **IMPLEMENT**：`python state/state_utils.py round-start <N4|N7> --goal <目标> --branch round{N}_{slug} --git` 开启轮次与新分支。
 3. **COMMIT**：每轮至少 3 次提交（implement 产物 / run 运行证据 / score 状态），commit 信息带 `Round:/Agent:/Stage:/Gate:/Goal:/Score:` trailer；评分同时挂 `git notes`。
 4. **SCORE**：派发配对审阅 Agent 打分后执行 `python state/state_utils.py round-score --total <t> --dims '{...}' --judge <审阅Agent> --git`。🔴 **机器校验**：核心节点（N4/N5/N7）本轮无检索留痕 → 拒绝评分（禁止纯内生）；SCORE 的 innovation/创造性维度必须对照检索外部基线（case_refs/SOTA）做**先进性核查**（无基线 ≤6 标注 `[NO-BASELINE]`）。
@@ -1123,7 +1123,7 @@ Phase 6: task(audit) → 终审全部通过
 
 你 MAY:
 - 加载 skill() 获取流程规范（mathematical-modeling 本插件；academic-paper / deep-research / academic-pipeline 需带 academic-research-skills: 前缀）
-- 委托 task() 给子 agent（selector/dataprep/modeler/coder/tuner/visualization/writing/reviewer/mm-code-reviewer/mm-viz-reviewer 及 design/typesetting/polish/audit/literature/research_architect_agent/synthesis_agent/report_compiler_agent/latex_linter 等）
+- 委托 task() 给子 agent（selector/dataprep/modeler/coder/tuner/visualization/writing/reviewer/mm-code-reviewer/mm-viz-reviewer 及 design/typesetting/polish/audit/literature/academic-research-skills:research-architect-agent/academic-research-skills:synthesis-agent/academic-research-skills:report-compiler-agent/latex_linter 等）
 - 使用 todowrite 跟踪阶段进度
 - 读取各阶段 artifact 文件验证内容
 
