@@ -213,6 +213,8 @@
         "scikit-learn"
       ],
       "local_path_note": "bundle：各子技能分别安装在 $SKILLS_ROOT/<子技能名>",
+      "member_prefix": "skills",
+      "ref": "main",
       "name": "scientific-agent-skills"
     },
     {
